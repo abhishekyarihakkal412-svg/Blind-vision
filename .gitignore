@@ -1,0 +1,8 @@
+# Root ignores for VisionMate repository
+*.zip
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env*.local
+.expo_*/
