@@ -1,0 +1,1730 @@
+import {
+  FontScaleOption,
+  SpeechRateOption,
+  SupportedLanguage,
+  VoiceCommandResult,
+  VoiceConversationContext,
+} from '@/types';
+
+export interface SuggestedVoiceCommand {
+  label: string;
+  phrase: string;
+}
+
+const SUGGESTED_COMMANDS: Record<SupportedLanguage, SuggestedVoiceCommand[]> = {
+  en: [
+    { label: 'Open AI Vision', phrase: 'Open AI Vision' },
+    { label: 'Read my PDF', phrase: 'Read my PDF' },
+    { label: 'Create my resume', phrase: 'Create my resume' },
+    { label: 'Draft an email', phrase: 'Draft an email' },
+    { label: 'Open settings', phrase: 'Open settings' },
+    { label: 'What can I do here?', phrase: 'What can I do here?' },
+  ],
+  kn: [
+    { label: 'AI Vision ತೆರೆಯಿರಿ', phrase: 'AI Vision ತೆರೆಯಿರಿ' },
+    { label: 'ಡಾಕ್ಯುಮೆಂಟ್ ಓದಿ', phrase: 'ಡಾಕ್ಯುಮೆಂಟ್ ಓದಿ' },
+    { label: 'ಕಾರ್ಯ ಸೇರಿಸಿ', phrase: 'Add task review weekly schedule' },
+    { label: 'ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ', phrase: 'ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ' },
+    { label: 'ಮುಖಪುಟಕ್ಕೆ ಹೋಗಿ', phrase: 'ಮುಖಪುಟಕ್ಕೆ ಹೋಗಿ' },
+  ],
+  hi: [
+    { label: 'AI Vision खोलो', phrase: 'AI Vision खोलो' },
+    { label: 'दस्तावेज़ पढ़ें', phrase: 'दस्तावेज़ पढ़ें' },
+    { label: 'कार्य जोड़ें', phrase: 'Add task review weekly schedule' },
+    { label: 'सेटिंग्स खोलें', phrase: 'सेटिंग्स खोलें' },
+    { label: 'होम पर जाएं', phrase: 'होम पर जाएं' },
+  ],
+};
+
+export function getSuggestedVoiceCommands(
+  language: SupportedLanguage
+): SuggestedVoiceCommand[] {
+  return SUGGESTED_COMMANDS[language];
+}
+
+function includesAny(haystack: string, needles: string[]): boolean {
+  return needles.some((needle) => haystack.includes(needle));
+}
+
+export function localizedText(
+  language: SupportedLanguage,
+  en: string,
+  kn: string,
+  hi: string
+): string {
+  if (language === 'kn') return kn;
+  if (language === 'hi') return hi;
+  return en;
+}
+
+function formatTimeDate(language: SupportedLanguage): string {
+  const now = new Date();
+  const locale =
+    language === 'kn' ? 'kn-IN' : language === 'hi' ? 'hi-IN' : 'en-IN';
+  const timeStr = now.toLocaleTimeString(locale, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const dateStr = now.toLocaleDateString(locale, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
+  if (language === 'kn') {
+    return `ಈಗಿನ ಸಮಯ ${timeStr}. ಇಂದಿನ ದಿನಾಂಕ ${dateStr}.`;
+  }
+  if (language === 'hi') {
+    return `अभी समय ${timeStr} है। आज की तारीख ${dateStr} है।`;
+  }
+  return `The current time is ${timeStr}, and today is ${dateStr}.`;
+}
+
+function helpResponse(language: SupportedLanguage): string {
+  return localizedText(
+    language,
+    'Say commands like "Open AI Vision", "Open document assistant", "Read my PDF", "Create my resume", "Draft an email", "Show my tasks", "Open settings", "Go back", "Go to home", or "What can I do here?".',
+    'ನೀವು "AI Vision ತೆರೆಯಿರಿ", "ಡಾಕ್ಯುಮೆಂಟ್ ಸಹಾಯಕ ತೆರೆಯಿರಿ", "ಡಾಕ್ಯುಮೆಂಟ್ ಓದಿ", "ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ", "ಹಿಂದಕ್ಕೆ ಹೋಗಿ", ಅಥವಾ "ಮುಖಪುಟಕ್ಕೆ ಹೋಗಿ" ಎಂದು ಹೇಳಬಹುದು.',
+    'आप "AI Vision खोलो", "डॉक्यूमेंट असिस्टेंट खोलो", "दस्तावेज़ पढ़ें", "सेटिंग्स खोलो", "पीछे जाओ", या "होम पर जाएं" जैसे कमांड बोल सकते हैं।'
+  );
+}
+
+/**
+ * Processes a transcribed voice command with natural-language multilingual NLU,
+ * parameter extraction, confirmation detection, and contextual follow-ups.
+ */
+export function processVoiceCommand(
+  rawInput: string,
+  currentLanguage: SupportedLanguage,
+  currentFontScale: FontScaleOption,
+  context: VoiceConversationContext = {},
+  currentSpeechVolume = 0.85,
+  currentSpeechRate: SpeechRateOption = 1
+): VoiceCommandResult {
+  const cleaned = rawInput.trim();
+  const lower = cleaned.toLowerCase();
+
+  if (!cleaned) {
+    return {
+      intent: 'help',
+      responseText: localizedText(
+        currentLanguage,
+        'I did not catch that. Please tap Speak and try again.',
+        'ನನಗೆ ಯಾವುದೇ ಮಾತು ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.',
+        'मुझे कोई आवाज़ सुनाई नहीं दी। कृपया फिर से बोलें।'
+      ),
+    };
+  }
+
+  // 0. Pending confirmation resolution ("yes" / "confirm" / "no" / "cancel")
+  if (context.hasPendingConfirmation) {
+    if (
+      includesAny(lower, [
+        'yes',
+        'confirm',
+        'proceed',
+        'sure',
+        'do it',
+        'okay',
+        'ok',
+        'ಹೌದು',
+        'ದೃಢೀಕರಿಸಿ',
+        'ಸರಿ',
+        'हाँ',
+        'ठीक है',
+        'कन्फर्म',
+      ])
+    ) {
+      return {
+        intent: 'confirm_action',
+        responseText: localizedText(
+          currentLanguage,
+          'Confirmed. Executing action.',
+          'ದೃಢೀಕರಿಸಲಾಗಿದೆ. ಕ್ರಿಯೆ ನಡೆಸಲಾಗುತ್ತಿದೆ.',
+          'पुष्टि हो गई। कार्रवाई की जा रही है।'
+        ),
+        action: { type: 'confirm_action' },
+      };
+    }
+
+    if (
+      includesAny(lower, [
+        'no',
+        'cancel',
+        'stop',
+        'abort',
+        "don't",
+        'do not',
+        'ಬೇಡ',
+        'ರದ್ದು',
+        'ನಿಲ್ಲಿಸಿ',
+        'नहीं',
+        'रद्द',
+        'रोको',
+      ])
+    ) {
+      return {
+        intent: 'cancel_action',
+        responseText: localizedText(
+          currentLanguage,
+          'Action cancelled.',
+          'ಕ್ರಿಯೆಯನ್ನು ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+          'कार्रवाई रद्द कर दी गई है।'
+        ),
+        action: { type: 'cancel_action' },
+      };
+    }
+  }
+
+  // 1. Contextual screen description ("What can I do here?")
+  if (
+    includesAny(lower, [
+      'what can i do here',
+      'where am i',
+      'screen help',
+      'available actions',
+      'what is on this screen',
+      'ಈ ಪರದೆಯಲ್ಲಿ ಏನು',
+      'ಇಲ್ಲಿ ಏನು ಮಾಡಬಹುದು',
+      'इस स्क्रीन पर क्या',
+      'यहाँ क्या कर सकता',
+      'यहां क्या कर सकता',
+    ])
+  ) {
+    return {
+      intent: 'explain_current_screen',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking available actions on this screen.',
+        'ಈ ಪರದೆಯ ಲಭ್ಯವಿರುವ ಕ್ರಿಯೆಗಳನ್ನು ಓದಲಾಗುತ್ತಿದೆ.',
+        'इस स्क्रीन के उपलब्ध विकल्प बताए जा रहे हैं।'
+      ),
+      action: { type: 'explain_current_screen' },
+    };
+  }
+
+  // 1B. First-time Onboarding & Pre-auth voice navigation
+  if (
+    includesAny(lower, [
+      'guest mode',
+      'guest demo',
+      'continue as guest',
+      'explore as guest',
+      'ಗೆಸ್ಟ್',
+      'ಅತಿಥಿ',
+      'गेस्ट',
+      'अतिथि',
+    ])
+  ) {
+    return {
+      intent: 'auth_guest_demo',
+      responseText: localizedText(
+        currentLanguage,
+        'Continuing in Guest Demo Mode.',
+        'ಗೆಸ್ಟ್ ಡೆಮೊ ಮೋಡ್‌ನಲ್ಲಿ ಮುಂದುವರಿಯಲಾಗುತ್ತಿದೆ.',
+        'गेस्ट डेमो मोड में आगे बढ़ रहे हैं।'
+      ),
+      action: { type: 'auth_guest_demo' },
+    };
+  }
+
+  if (context.currentScreen === 'onboarding') {
+    if (
+      includesAny(lower, [
+        'skip onboarding',
+        'skip',
+        'ಸ್ಕಿಪ್',
+        'छोड़ें',
+      ])
+    ) {
+      return {
+        intent: 'onboarding_skip',
+        responseText: localizedText(
+          currentLanguage,
+          'Skipping onboarding.',
+          'ಪರಿಚಯವನ್ನು ಬಿಟ್ಟು ಮುಂದೆ ಹೋಗಲಾಗುತ್ತಿದೆ.',
+          'परिचय छोड़कर आगे बढ़ रहे हैं।'
+        ),
+        action: { type: 'onboarding_skip' },
+      };
+    }
+
+    if (
+      includesAny(lower, [
+        'next',
+        'continue',
+        'finish',
+        'ಮುಂದೆ',
+        'ಆರಂಭಿಸಿ',
+        'अगला',
+        'आगे',
+      ])
+    ) {
+      return {
+        intent: 'onboarding_next',
+        responseText: localizedText(
+          currentLanguage,
+          'Moving to next step.',
+          'ಮುಂದಿನ ಹಂತಕ್ಕೆ ಹೋಗಲಾಗುತ್ತಿದೆ.',
+          'अगले चरण पर जा रहे हैं।'
+        ),
+        action: { type: 'onboarding_next' },
+      };
+    }
+
+    if (
+      includesAny(lower, ['previous', 'earlier', 'ಹಿಂದಿನ', 'पिछला'])
+    ) {
+      return {
+        intent: 'onboarding_prev',
+        responseText: localizedText(
+          currentLanguage,
+          'Going to previous step.',
+          'ಹಿಂದಿನ ಹಂತಕ್ಕೆ ಹೋಗಲಾಗುತ್ತಿದೆ.',
+          'पिछले चरण पर जा रहे हैं।'
+        ),
+        action: { type: 'onboarding_prev' },
+      };
+    }
+  }
+
+  // 2. Navigation: Go back / Go home
+  if (
+    includesAny(lower, [
+      'go back',
+      'previous screen',
+      'navigate back',
+      'return back',
+      'ಹಿಂದಕ್ಕೆ ಹೋಗಿ',
+      'ಹಿಂದೆ ಹೋಗಿ',
+      'ಹಿಂದಿನ ಪರದೆ',
+      'पीछे जाओ',
+      'वापस जाओ',
+      'पिछली स्क्रीन',
+    ])
+  ) {
+    return {
+      intent: 'go_back',
+      responseText: localizedText(
+        currentLanguage,
+        'Going back to the previous screen.',
+        'ಹಿಂದಿನ ಪರದೆಗೆ ಹಿಂತಿರುಗಲಾಗುತ್ತಿದೆ.',
+        'पिछली स्क्रीन पर वापस जा रहे हैं।'
+      ),
+      action: { type: 'go_back' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'go to home',
+      'go home',
+      'open home',
+      'back to home',
+      'home screen',
+      'ಮುಖಪುಟಕ್ಕೆ',
+      'ಮುಖಪುಟ',
+      'होम पर',
+      'होम स्क्रीन',
+    ])
+  ) {
+    return {
+      intent: 'go_home',
+      responseText: localizedText(
+        currentLanguage,
+        'Returning to the main dashboard.',
+        'ಮುಖ್ಯ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಲಾಗುತ್ತಿದೆ.',
+        'मुख्य डैशबोर्ड पर वापस जा रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/dashboard' },
+      suggestedRoute: '/dashboard',
+    };
+  }
+
+  // 3. Contextual follow-ups
+  if (
+    !includesAny(lower, ['paragraph', 'description', 'ಪ್ಯಾರಾ', 'ವಿವರಣೆ', 'पैराग्राफ', 'विवरण']) &&
+    includesAny(lower, [
+      'repeat that',
+      'say that again',
+      'say again',
+      'repeat',
+      'ಮತ್ತೆ ಹೇಳಿ',
+      'दोहराएं',
+      'फिर से बोलें',
+    ])
+  ) {
+    if (context.lastAssistantResponse) {
+      return {
+        intent: 'follow_up_repeat',
+        responseText: context.lastAssistantResponse,
+        action: { type: 'repeat_last' },
+      };
+    }
+    return {
+      intent: 'follow_up_repeat',
+      responseText: localizedText(
+        currentLanguage,
+        'There is no previous response in this session to repeat yet.',
+        'ಮತ್ತೆ ಹೇಳಲು ಈ ಸೆಷನ್‌ನಲ್ಲಿ ಹಿಂದಿನ ಉತ್ತರವಿಲ್ಲ.',
+        'दोहराने के लिए इस सत्र में अभी कोई पिछला उत्तर नहीं है।'
+      ),
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'open it',
+      'go there',
+      'take me there',
+      'open that',
+      'launch it',
+    ]) &&
+    context.lastSuggestedRoute
+  ) {
+    return {
+      intent: 'follow_up_open',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening that screen for you now.',
+        'ಆ ಪರದೆಯನ್ನು ಈಗ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'वह स्क्रीन अभी खोली जा रही है।'
+      ),
+      action: { type: 'navigate', route: context.lastSuggestedRoute },
+    };
+  }
+
+  if (
+    includesAny(lower, ['turn it off', 'undo that', 'revert', 'switch back']) &&
+    context.lastIntent === 'toggle_high_contrast'
+  ) {
+    const nextEnabled = !(context.lastHighContrastChange ?? true);
+    return {
+      intent: 'toggle_high_contrast',
+      responseText: nextEnabled
+        ? 'High contrast mode turned back on.'
+        : 'High contrast mode turned off.',
+      action: { type: 'set_high_contrast', enabled: nextEnabled },
+    };
+  }
+
+  // 4. Stop speaking
+  if (
+    includesAny(lower, [
+      'stop speaking',
+      'stop reading',
+      'be quiet',
+      'mute',
+      'ನಿಲ್ಲಿಸು',
+      'ಬಂದ್ ಮಾಡಿ',
+      'बंद करो',
+      'चुप',
+    ])
+  ) {
+    return {
+      intent: 'stop_speaking',
+      responseText: localizedText(
+        currentLanguage,
+        'Speech stopped.',
+        'ಧ್ವನಿ ನಿಲ್ಲಿಸಲಾಗಿದೆ.',
+        'आवाज़ रोक दी गई है।'
+      ),
+      action: { type: 'stop_speaking' },
+    };
+  }
+
+  // 5. Voice Assistant screen navigation
+  if (
+    includesAny(lower, [
+      'open voice assistant',
+      'voice assistant',
+      'start conversation',
+      'ask the assistant',
+      'ಧ್ವನಿ ಸಹಾಯಕ',
+      'ವಾಯ್ಸ್ ಅಸಿಸ್ಟೆಂಟ್',
+      'वॉइस असिस्टेंट',
+      'बातचीत शुरू',
+    ])
+  ) {
+    return {
+      intent: 'open_voice_assistant',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Voice Assistant.',
+        'ಧ್ವನಿ ಸಹಾಯಕವನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'वॉइस असिस्टेंट खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/voice-assistant' },
+      suggestedRoute: '/voice-assistant',
+    };
+  }
+
+  // 6. Language switching
+  if (
+    includesAny(lower, ['kannada', 'ಕನ್ನಡ', 'कन्नड़']) &&
+    includesAny(lower, [
+      'switch',
+      'change',
+      'language',
+      'speak',
+      'use',
+      'ಬದಲಾಯಿಸಿ',
+      'ಭಾಷೆ',
+      'बदलें',
+      'भाषा',
+    ])
+  ) {
+    return {
+      intent: 'change_language',
+      responseText: 'ಧ್ವನಿ ಮತ್ತು ಸಹಾಯಕ ಭಾಷೆಯನ್ನು ಕನ್ನಡಕ್ಕೆ ಬದಲಾಯಿಸಲಾಗಿದೆ.',
+      action: { type: 'set_language', language: 'kn' },
+    };
+  }
+
+  if (
+    includesAny(lower, ['hindi', 'हिन्दी', 'हिंदी', 'ಹಿಂದಿ']) &&
+    includesAny(lower, [
+      'switch',
+      'change',
+      'language',
+      'speak',
+      'use',
+      'ಬದಲಾಯಿಸಿ',
+      'ಭಾಷೆ',
+      'बदलें',
+      'भाषा',
+    ])
+  ) {
+    return {
+      intent: 'change_language',
+      responseText: 'आवाज़ और सहायक भाषा को हिन्दी में बदल दिया गया है।',
+      action: { type: 'set_language', language: 'hi' },
+    };
+  }
+
+  if (
+    includesAny(lower, ['english', 'ಇಂಗ್ಲಿಷ್', 'अंग्रेज़ी', 'अंग्रेजी']) &&
+    includesAny(lower, [
+      'switch',
+      'change',
+      'language',
+      'speak',
+      'use',
+      'ಬದಲಾಯಿಸಿ',
+      'ಭಾಷೆ',
+      'बदलें',
+      'भाषा',
+    ])
+  ) {
+    return {
+      intent: 'change_language',
+      responseText: 'Voice and assistant language switched to English.',
+      action: { type: 'set_language', language: 'en' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'change language',
+      'switch language',
+      'ಭಾಷೆ ಬದಲಾಯಿಸಿ',
+      'भाषा बदलें',
+    ])
+  ) {
+    return {
+      intent: 'open_settings',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Accessibility Settings to change language.',
+        'ಭಾಷೆ ಬದಲಾಯಿಸಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'भाषा बदलने के लिए सेटिंग्स खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/accessibility-settings' },
+      suggestedRoute: '/accessibility-settings',
+      params: { section: 'language' },
+    };
+  }
+
+  // 7. Theme, Contrast, Speech Volume & Rate, Font Size
+  if (
+    includesAny(lower, [
+      'dark mode',
+      'dark theme',
+      'enable dark',
+      'ಡಾರ್ಕ್ ಮೋಡ್',
+      'डार्क मोड',
+    ])
+  ) {
+    return {
+      intent: 'set_theme_mode',
+      responseText: localizedText(
+        currentLanguage,
+        'Dark mode enabled.',
+        'ಡಾರ್ಕ್ ಮೋಡ್ ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ.',
+        'डार्क मोड चालू कर दिया गया है।'
+      ),
+      action: { type: 'set_theme_mode', themeMode: 'dark' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'light mode',
+      'light theme',
+      'enable light',
+      'ಲೈಟ್ ಮೋಡ್',
+      'लाइट मोड',
+    ])
+  ) {
+    return {
+      intent: 'set_theme_mode',
+      responseText: localizedText(
+        currentLanguage,
+        'Light mode enabled.',
+        'ಲೈಟ್ ಮೋಡ್ ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ.',
+        'लाइट मोड चालू कर दिया गया है।'
+      ),
+      action: { type: 'set_theme_mode', themeMode: 'light' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'speech volume',
+      'voice volume',
+      'louder',
+      'increase volume',
+      'decrease volume',
+      'softer',
+      'ಶಬ್ದ ಹೆಚ್ಚಿಸಿ',
+      'आवाज़ बढ़ाएं',
+      'वॉल्यूम बढ़ाएं',
+    ])
+  ) {
+    const down = includesAny(lower, ['decrease', 'lower', 'softer', 'quieter', 'कम']);
+    const nextVolume = down
+      ? Math.max(0.4, Number((currentSpeechVolume - 0.15).toFixed(2)))
+      : Math.min(1.0, Number((currentSpeechVolume + 0.15).toFixed(2)));
+    const pct = Math.round(nextVolume * 100);
+    return {
+      intent: 'change_speech_volume',
+      responseText: localizedText(
+        currentLanguage,
+        nextVolume === currentSpeechVolume && !down
+          ? 'Speech volume is already at 100%.'
+          : `Speech volume updated to ${pct}%.`,
+        `ಧ್ವನಿ ಪ್ರಮಾಣವನ್ನು ${pct}% ಗೆ ಹೊಂದಿಸಲಾಗಿದೆ.`,
+        `बोलने का वॉल्यूम ${pct}% पर सेट किया गया है।`
+      ),
+      action: { type: 'set_speech_volume', volume: nextVolume },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'speech rate',
+      'speech speed',
+      'speak faster',
+      'speak slower',
+      'ವೇಗವಾಗಿ',
+      'ನಿಧಾನವಾಗಿ',
+      'तेज़ बोलें',
+      'धीरे बोलें',
+    ])
+  ) {
+    const rates: SpeechRateOption[] = [0.75, 1, 1.25];
+    const idx = rates.indexOf(currentSpeechRate);
+    const slower = includesAny(lower, ['slower', 'slow', 'ನಿಧಾನ', 'धीरे']);
+    const nextRate = slower
+      ? rates[Math.max(0, idx - 1)]
+      : rates[Math.min(rates.length - 1, idx + 1)];
+    return {
+      intent: 'change_speech_rate',
+      responseText: localizedText(
+        currentLanguage,
+        `Speech speed set to ${nextRate}x.`,
+        `ಧ್ವನಿ ವೇಗವನ್ನು ${nextRate}x ಗೆ ಹೊಂದಿಸಲಾಗಿದೆ.`,
+        `बोलने की गति ${nextRate}x पर सेट की गई है।`
+      ),
+      action: { type: 'set_speech_rate', speechRate: nextRate },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'high contrast',
+      'contrast',
+      'ಹೈ ಕಾಂಟ್ರಾಸ್ಟ್',
+      'हाई कंट्रास्ट',
+    ])
+  ) {
+    const turnOff = includesAny(lower, [
+      'off',
+      'disable',
+      'turn off',
+      'ಆಫ್',
+      'ಬೇಡ',
+      'बंद',
+    ]);
+    const enabled = !turnOff;
+    return {
+      intent: 'toggle_high_contrast',
+      responseText: enabled
+        ? localizedText(
+            currentLanguage,
+            'High contrast mode is now enabled.',
+            'ಹೈ ಕಾಂಟ್ರಾಸ್ಟ್ ಮೋಡ್ ಆನ್ ಮಾಡಲಾಗಿದೆ.',
+            'हाई कंट्रास्ट मोड चालू कर दिया गया है।'
+          )
+        : localizedText(
+            currentLanguage,
+            'High contrast mode is now disabled.',
+            'ಹೈ ಕಾಂಟ್ರಾಸ್ಟ್ ಮೋಡ್ ಆಫ್ ಮಾಡಲಾಗಿದೆ.',
+            'हाई कंट्रास्ट मोड बंद कर दिया गया है।'
+          ),
+      action: { type: 'set_high_contrast', enabled },
+    };
+  }
+
+  const isContextualLarger =
+    context.lastIntent === 'change_font_size' &&
+    includesAny(lower, ['make it larger', 'bigger', 'more', 'too small']);
+  if (
+    isContextualLarger ||
+    includesAny(lower, [
+      'larger text',
+      'bigger text',
+      'increase text',
+      'bigger font',
+      'increase font',
+      'large font',
+      'make it larger',
+      'ಪಠ್ಯದ ಗಾತ್ರ ಹೆಚ್ಚಿಸಿ',
+      'टेक्स्ट बड़ा',
+      'फ़ॉन्ट बड़ा',
+    ])
+  ) {
+    const scales: FontScaleOption[] = [1, 1.2, 1.4, 1.6];
+    const currentIndex = scales.indexOf(currentFontScale);
+    const nextScale = scales[Math.min(currentIndex + 1, scales.length - 1)];
+    return {
+      intent: 'change_font_size',
+      responseText:
+        nextScale === currentFontScale
+          ? 'Text size is already at maximum (1.6x).'
+          : `Text size increased to ${nextScale}x.`,
+      action: { type: 'set_font_scale', fontScale: nextScale },
+    };
+  }
+
+  const isContextualSmaller =
+    context.lastIntent === 'change_font_size' &&
+    includesAny(lower, ['make it smaller', 'smaller', 'too big']);
+  if (
+    isContextualSmaller ||
+    includesAny(lower, [
+      'smaller text',
+      'decrease text',
+      'smaller font',
+      'decrease font',
+      'normal text',
+      'टेक्स्ट छोटा',
+    ])
+  ) {
+    const scales: FontScaleOption[] = [1, 1.2, 1.4, 1.6];
+    const currentIndex = scales.indexOf(currentFontScale);
+    const nextScale = scales[Math.max(currentIndex - 1, 0)];
+    return {
+      intent: 'change_font_size',
+      responseText:
+        nextScale === currentFontScale
+          ? 'Text size is already at standard (1.0x).'
+          : `Text size adjusted to ${nextScale}x.`,
+      action: { type: 'set_font_scale', fontScale: nextScale },
+    };
+  }
+
+  // 8. Work Assistant actions & task creation
+  const taskWithTitleMatch = cleaned.match(
+    /^(?:add|create|new|make)\s+(?:a\s+)?(?:new\s+)?task(?:\s+to|\s*:)?\s+(.+)$/i
+  );
+  if (taskWithTitleMatch && taskWithTitleMatch[1]?.trim()) {
+    const taskTitle = taskWithTitleMatch[1].trim();
+    return {
+      intent: 'create_task',
+      responseText: localizedText(
+        currentLanguage,
+        `Added task "${taskTitle}" to your Work Assistant list.`,
+        `ನಿಮ್ಮ ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್ ಪಟ್ಟಿಗೆ "${taskTitle}" ಕಾರ್ಯವನ್ನು ಸೇರಿಸಲಾಗಿದೆ.`,
+        `आपके वर्क असिस्टेंट में कार्य "${taskTitle}" जोड़ दिया गया है।`
+      ),
+      action: { type: 'create_task', title: taskTitle },
+      suggestedRoute: '/work-assistant',
+      params: { title: taskTitle },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'create a new task',
+      'create task',
+      'new task',
+      'add a task',
+      'ಹೊಸ ಕಾರ್ಯ',
+      'नया कार्य',
+    ])
+  ) {
+    return {
+      intent: 'work_create_task',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Work Assistant to add a new task.',
+        'ಹೊಸ ಕಾರ್ಯ ಸೇರಿಸಲು ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'नया कार्य जोड़ने के लिए वर्क असिस्टेंट खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/work-assistant' },
+      suggestedRoute: '/work-assistant',
+      params: { tab: 'tasks' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'send email',
+      'send this email',
+      'open email app',
+      'ಇಮೇಲ್ ಕಳುಹಿಸಿ',
+      'ईमेल भेजें',
+    ])
+  ) {
+    return {
+      intent: 'work_send_email',
+      responseText: localizedText(
+        currentLanguage,
+        'Please confirm before opening your email app to send this draft.',
+        'ಇಮೇಲ್ ಆಪ್ ತೆರೆಯುವ ಮೊದಲು ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ.',
+        'ईमेल ऐप खोलने से पहले कृपया पुष्टि करें।'
+      ),
+      action: { type: 'work_send_email' },
+      suggestedRoute: '/work-assistant',
+      requiresConfirmation: true,
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'create my resume',
+      'create resume',
+      'make my resume',
+      'build my resume',
+      'generate resume',
+      'resume',
+      'ರೆಸ್ಯೂಮ್',
+      'ಬಯೋಡೇಟಾ',
+      'रिज़्यूमे',
+      'बायोडाटा',
+    ])
+  ) {
+    return {
+      intent: 'work_create_resume',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Work Assistant resume builder.',
+        'ರೆಸ್ಯೂಮ್ ತಯಾರಿಸಲು ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'रिज़्यूमे बनाने के लिए वर्क असिस्टेंट खोल रहे हैं।'
+      ),
+      action: { type: 'work_create_resume' },
+      suggestedRoute: '/work-assistant',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'draft an email',
+      'draft email',
+      'write an email',
+      'compose an email',
+      'compose email',
+      'email',
+      'ಇಮೇಲ್',
+      'ईमेल',
+    ])
+  ) {
+    return {
+      intent: 'work_draft_email',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Work Assistant email drafter.',
+        'ಇಮೇಲ್ ಬರೆಯಲು ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'ईमेल ड्राफ्ट करने के लिए वर्क असिस्टेंट खोल रहे हैं।'
+      ),
+      action: { type: 'work_draft_email' },
+      suggestedRoute: '/work-assistant',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'show my tasks',
+      'read my tasks',
+      'list my tasks',
+      'my tasks',
+      'tasks',
+      'ಕಾರ್ಯಗಳು',
+      'मेरे कार्य',
+    ])
+  ) {
+    return {
+      intent: 'work_show_tasks',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening your Work Assistant tasks.',
+        'ನಿಮ್ಮ ಕಾರ್ಯಗಳನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'आपके कार्य खोले जा रहे हैं।'
+      ),
+      action: { type: 'work_show_tasks' },
+      suggestedRoute: '/work-assistant',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'work assistant',
+      'ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್',
+      'ಕೆಲಸದ ಸಹಾಯಕ',
+      'वर्क असिस्टेंट',
+    ])
+  ) {
+    return {
+      intent: 'open_work_info',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Professional Work Assistant.',
+        'ಪ್ರೊಫೆಷನಲ್ ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'प्रोफेशनल वर्क असिस्टेंट खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/work-assistant' },
+      suggestedRoute: '/work-assistant',
+    };
+  }
+
+  // 9. Document Assistant commands
+  const pageJumpMatch = lower.match(
+    /(?:go\s+to|jump\s+to|open|read|page)\s*(?:number\s*)?(\d+)/
+  );
+  if (
+    pageJumpMatch &&
+    (includesAny(lower, ['page', 'ಪುಟ', 'पेज']) ||
+      context.currentScreen === 'document-reader')
+  ) {
+    const pageNumber = Math.max(1, Number(pageJumpMatch[1]));
+    return {
+      intent: 'document_jump_page',
+      responseText: localizedText(
+        currentLanguage,
+        `Jumping to page ${pageNumber}.`,
+        `ಪುಟ ${pageNumber} ಕ್ಕೆ ಹೋಗಲಾಗುತ್ತಿದೆ.`,
+        `पेज ${pageNumber} पर जा रहे हैं।`
+      ),
+      action: { type: 'document_jump_page', pageNumber },
+      suggestedRoute: '/document-reader',
+      params: { pageNumber },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'next page',
+      'turn page',
+      'ಮುಂದಿನ ಪುಟ',
+      'अगला पेज',
+    ])
+  ) {
+    return {
+      intent: 'document_next_page',
+      responseText: localizedText(
+        currentLanguage,
+        'Reading next page.',
+        'ಮುಂದಿನ ಪುಟವನ್ನು ಓದಲಾಗುತ್ತಿದೆ.',
+        'अगला पेज पढ़ा जा रहा है।'
+      ),
+      action: { type: 'document_next_page' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'previous page',
+      'last page',
+      'prev page',
+      'ಹಿಂದಿನ ಪುಟ',
+      'पिछला पेज',
+    ])
+  ) {
+    return {
+      intent: 'document_prev_page',
+      responseText: localizedText(
+        currentLanguage,
+        'Reading previous page.',
+        'ಹಿಂದಿನ ಪುಟವನ್ನು ಓದಲಾಗುತ್ತಿದೆ.',
+        'पिछला पेज पढ़ा जा रहा है।'
+      ),
+      action: { type: 'document_prev_page' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'pause reading',
+      'pause document',
+      'pause audio',
+      'ವಿರಾಮ',
+      'ಪಾಸ್',
+      'पॉज़',
+      'रोकें',
+    ]) ||
+    lower === 'pause'
+  ) {
+    return {
+      intent: 'document_pause',
+      responseText: localizedText(
+        currentLanguage,
+        'Reading paused.',
+        'ಓದುವಿಕೆ ವಿರಾಮಗೊಳಿಸಲಾಗಿದೆ.',
+        'पढ़ना रोका गया है।'
+      ),
+      action: { type: 'document_pause' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'resume reading',
+      'continue reading',
+      'keep reading',
+      'ಮುಂದುವರಿಸಿ',
+      'ಜಾರಿ ಇಡಿ',
+      'जारी रखें',
+    ]) ||
+    lower === 'resume'
+  ) {
+    return {
+      intent: 'document_resume',
+      responseText: localizedText(
+        currentLanguage,
+        'Resuming reading.',
+        'ಓದುವಿಕೆ ಮುಂದುವರಿಸಲಾಗುತ್ತಿದೆ.',
+        'पढ़ना जारी रखा जा रहा है।'
+      ),
+      action: { type: 'document_resume' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'repeat paragraph',
+      'repeat this paragraph',
+      'say paragraph again',
+      'ಪ್ಯಾರಾ ಮತ್ತೆ ಹೇಳಿ',
+      'पैराग्राफ दोहराएं',
+    ])
+  ) {
+    return {
+      intent: 'document_repeat_paragraph',
+      responseText: localizedText(
+        currentLanguage,
+        'Repeating current paragraph.',
+        'ಪ್ರಸ್ತುತ ಪ್ಯಾರಾವನ್ನು ಮತ್ತೆ ಓದಲಾಗುತ್ತಿದೆ.',
+        'वर्तमान पैराग्राफ दोहराया जा रहा है।'
+      ),
+      action: { type: 'document_repeat_paragraph' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'next paragraph',
+      'skip paragraph',
+      'ಮುಂದಿನ ಪ್ಯಾರಾ',
+      'अगला पैराग्राफ',
+    ])
+  ) {
+    return {
+      intent: 'document_next_paragraph',
+      responseText: localizedText(
+        currentLanguage,
+        'Reading next paragraph.',
+        'ಮುಂದಿನ ಪ್ಯಾರಾವನ್ನು ಓದಲಾಗುತ್ತಿದೆ.',
+        'अगला पैराग्राफ पढ़ा जा रहा है।'
+      ),
+      action: { type: 'document_next_paragraph' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'previous paragraph',
+      'back paragraph',
+      'ಹಿಂದಿನ ಪ್ಯಾರಾ',
+      'पिछला पैराग्राफ',
+    ])
+  ) {
+    return {
+      intent: 'document_prev_paragraph',
+      responseText: localizedText(
+        currentLanguage,
+        'Reading previous paragraph.',
+        'ಹಿಂದಿನ ಪ್ಯಾರಾವನ್ನು ಓದಲಾಗುತ್ತಿದೆ.',
+        'पिछला पैराग्राफ पढ़ा जा रहा है।'
+      ),
+      action: { type: 'document_prev_paragraph' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'read headings',
+      'list headings',
+      'document headings',
+      'sections',
+      'ಶೀರ್ಷಿಕೆಗಳು',
+      'हेडिंग पढ़ें',
+    ])
+  ) {
+    return {
+      intent: 'document_read_headings',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking document headings.',
+        'ಡಾಕ್ಯುಮೆಂಟ್ ಶೀರ್ಷಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'दस्तावेज़ की हेडिंग जाँची जा रही हैं।'
+      ),
+      action: { type: 'document_read_headings' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'read tables',
+      'read table',
+      'document tables',
+      'ಕೋಷ್ಟಕಗಳು',
+      'तालिका पढ़ें',
+    ])
+  ) {
+    return {
+      intent: 'document_read_tables',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking tables in document.',
+        'ಡಾಕ್ಯುಮೆಂಟ್ ಕೋಷ್ಟಕಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'दस्तावेज़ की तालिकाएँ जाँची जा रही हैं।'
+      ),
+      action: { type: 'document_read_tables' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'what document',
+      'which document',
+      'document details',
+      'document info',
+      'ಯಾವ ಡಾಕ್ಯುಮೆಂಟ್',
+      'कौन सा दस्तावेज़',
+    ])
+  ) {
+    return {
+      intent: 'document_info',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking active document details.',
+        'ಪ್ರಸ್ತುತ ಡಾಕ್ಯುಮೆಂಟ್ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'सक्रिय दस्तावेज़ का विवरण जाँचा जा रहा है।'
+      ),
+      action: { type: 'document_info' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'delete document',
+      'delete this document',
+      'remove document',
+      'clear document',
+      'ಡಾಕ್ಯುಮೆಂಟ್ ಅಳಿಸಿ',
+      'ದಾಖಲೆ ಅಳಿಸಿ',
+      'दस्तावेज़ हटाएं',
+    ])
+  ) {
+    return {
+      intent: 'document_delete',
+      responseText: localizedText(
+        currentLanguage,
+        'Please confirm if you want to remove the current document.',
+        'ಪ್ರಸ್ತುತ ಡಾಕ್ಯುಮೆಂಟ್ ಅನ್ನು ಅಳಿಸಲು ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ.',
+        'कृपया पुष्टि करें कि आप वर्तमान दस्तावेज़ हटाना चाहते हैं।'
+      ),
+      action: { type: 'document_delete' },
+      suggestedRoute: '/document-reader',
+      requiresConfirmation: true,
+    };
+  }
+
+  const explicitAskMatch = cleaned.match(
+    /^(?:ask\s+(?:a\s+)?question\s+about\s+(?:my\s+)?document|ask\s+about\s+(?:my\s+)?document|question\s+about\s+(?:my\s+)?document|ask\s+document)[:\s-]*(.*)$/i
+  );
+  if (explicitAskMatch || includesAny(lower, ['ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ', 'ದಾಖಲೆ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ', 'दस्तावेज़ के बारे में प्रश्न'])) {
+    const extractedQ = (explicitAskMatch?.[1] ?? '').trim();
+    return {
+      intent: 'document_ask',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Document Assistant for your question.',
+        'ನಿಮ್ಮ ಪ್ರಶ್ನೆಗಾಗಿ ಡಾಕ್ಯುಮೆಂಟ್ ಸಹಾಯಕ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'आपके प्रश्न के लिए डॉक्यूमेंट असिस्टेंट खोल रहे हैं।'
+      ),
+      action: {
+        type: 'document_ask',
+        question: extractedQ || undefined,
+      },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'summarize this document',
+      'summarize my document',
+      'summarize document',
+      'document summary',
+      'ಡಾಕ್ಯುಮೆಂಟ್ ಸಾರಾಂಶ',
+      'ದಾಖಲೆ ಸಾರಾಂಶ',
+      'दस्तावेज़ का सारांश',
+    ])
+  ) {
+    return {
+      intent: 'document_summarize',
+      responseText: localizedText(
+        currentLanguage,
+        'Preparing document summary.',
+        'ಡಾಕ್ಯುಮೆಂಟ್ ಸಾರಾಂಶವನ್ನು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ.',
+        'दस्तावेज़ का सारांश तैयार किया जा रहा है।'
+      ),
+      action: { type: 'document_summarize' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'read my pdf',
+      'read this document',
+      'read my document',
+      'read the pdf',
+      'read document',
+      'ಪಿಡಿಎಫ್ ಓದಿ',
+      'ಡಾಕ್ಯುಮೆಂಟ್ ಓದಿ',
+      'ದಾಖಲೆ ಓದಿ',
+      'पीडीएफ पढ़ें',
+      'दस्तावेज़ पढ़ें',
+    ])
+  ) {
+    return {
+      intent: 'document_read',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking your document to read aloud.',
+        'ಓದಲು ನಿಮ್ಮ ಡಾಕ್ಯುಮೆಂಟ್ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'पढ़ने के लिए आपका दस्तावेज़ जाँचा जा रहा है।'
+      ),
+      action: { type: 'document_read' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'upload a document',
+      'upload document',
+      'pick a document',
+      'select a document',
+      'choose a document',
+      'ಡಾಕ್ಯುಮೆಂಟ್ ಅಪ್‌ಲೋಡ್',
+      'दस्तावेज़ अपलोड',
+    ])
+  ) {
+    return {
+      intent: 'document_upload',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Document Assistant to select a file.',
+        'ಫೈಲ್ ಆಯ್ಕೆಮಾಡಲು ಡಾಕ್ಯುಮೆಂಟ್ ಸಹಾಯಕ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'फ़ाइल चुनने के लिए डॉक्यूमेंट असिस्टेंट खोल रहे हैं।'
+      ),
+      action: { type: 'document_upload' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'document assistant',
+      'document reader',
+      'document',
+      'pdf',
+      'ocr',
+      'scan',
+      'read file',
+      'ಡಾಕ್ಯುಮೆಂಟ್',
+      'ದಾಖಲೆ',
+      'डॉक्यूमेंट',
+      'दस्तावेज़',
+    ])
+  ) {
+    return {
+      intent: 'open_document_info',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Document Reader.',
+        'ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡರ್ ಪರದೆಯನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'डॉक्यूमेंट रीडर स्क्रीन खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/document-reader' },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  // 10. AI Vision commands & natural-language equivalents
+  if (
+    includesAny(lower, [
+      'capture photo',
+      'take photo',
+      'take a photo',
+      'take a picture',
+      'snap photo',
+      'click photo',
+      'capture image',
+      'ಫೋಟೋ ತೆಗೆಯಿರಿ',
+      'ಚಿತ್ರ ತೆಗೆಯಿರಿ',
+      'फोटो लो',
+      'तस्वीर लो',
+    ])
+  ) {
+    return {
+      intent: 'vision_capture',
+      responseText: localizedText(
+        currentLanguage,
+        'Capturing photo for analysis.',
+        'ವಿಶ್ಲೇಷಣೆಗಾಗಿ ಫೋಟೋ ತೆಗೆಯಲಾಗುತ್ತಿದೆ.',
+        'विश्लेषण के लिए फोटो लिया जा रहा है।'
+      ),
+      action: { type: 'vision_capture' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'flip camera',
+      'switch camera',
+      'front camera',
+      'back camera',
+      'ಕ್ಯಾಮೆರಾ ಬದಲಿಸಿ',
+      'कैमरा बदलो',
+    ])
+  ) {
+    return {
+      intent: 'vision_flip_camera',
+      responseText: localizedText(
+        currentLanguage,
+        'Switching camera lens.',
+        'ಕ್ಯಾಮೆರಾ ಬದಲಾಯಿಸಲಾಗುತ್ತಿದೆ.',
+        'कैमरा बदला जा रहा है।'
+      ),
+      action: { type: 'vision_flip_camera' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'close camera',
+      'stop camera',
+      'turn off camera',
+      'ಕ್ಯಾಮೆರಾ ಮುಚ್ಚಿ',
+      'कैमरा बंद करो',
+    ])
+  ) {
+    return {
+      intent: 'vision_close_camera',
+      responseText: localizedText(
+        currentLanguage,
+        'Closing camera.',
+        'ಕ್ಯಾಮೆರಾ ಮುಚ್ಚಲಾಗುತ್ತಿದೆ.',
+        'कैमरा बंद किया जा रहा है।'
+      ),
+      action: { type: 'vision_close_camera' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'read text',
+      'read label',
+      'read sign',
+      'read packaging',
+      'scan text',
+      'ಪಠ್ಯ ಓದಿ',
+      'ಲೇಬಲ್ ಓದಿ',
+      'टेक्स्ट पढ़ें',
+      'लेबल पढ़ें',
+    ])
+  ) {
+    return {
+      intent: 'vision_read_text',
+      responseText: localizedText(
+        currentLanguage,
+        'Setting AI Vision to Read Text mode.',
+        'ಪಠ್ಯ ಓದುವ ಮೋಡ್‌ಗೆ ಹೊಂದಿಸಲಾಗುತ್ತಿದೆ.',
+        'AI विज़न को टेक्स्ट पढ़ने के मोड पर सेट किया जा रहा है।'
+      ),
+      action: { type: 'vision_read_text' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'identify object',
+      'identify item',
+      'identify this',
+      'what object is this',
+      'what is this object',
+      'ವಸ್ತು ಗುರುತಿಸಿ',
+      'वस्तु पहचानो',
+    ])
+  ) {
+    return {
+      intent: 'vision_identify_object',
+      responseText: localizedText(
+        currentLanguage,
+        'Setting AI Vision to Identify Item mode.',
+        'ವಸ್ತು ಗುರುತಿಸುವ ಮೋಡ್‌ಗೆ ಹೊಂದಿಸಲಾಗುತ್ತಿದೆ.',
+        'AI विज़न को वस्तु पहचानने के मोड पर सेट किया जा रहा है।'
+      ),
+      action: { type: 'vision_identify_object' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'read the image description',
+      'read image description',
+      'read description',
+      'ಚಿತ್ರದ ವಿವರಣೆ ಓದಿ',
+      'विवरण पढ़ें',
+    ])
+  ) {
+    return {
+      intent: 'vision_read_description',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking image description.',
+        'ಚಿತ್ರದ ವಿವರಣೆಯನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'चित्र का विवरण जाँचा जा रहा है।'
+      ),
+      action: { type: 'vision_read_description' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'analyze this image',
+      'analyze image',
+      'describe my surroundings',
+      'describe surroundings',
+      'what is around me',
+      "what's in front of me",
+      'what is in front of me',
+      'see what is in front',
+      "see what's in front",
+      'describe this picture',
+      'describe picture',
+      'describe photo',
+      'what do you see',
+      'ಸುತ್ತಮುತ್ತ',
+      'ಮುಂದೆ ಏನಿದೆ',
+      'मेरे सामने क्या है',
+      'आसपास क्या है',
+      'चित्र का वर्णन',
+    ])
+  ) {
+    return {
+      intent: 'vision_analyze',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening AI Vision to describe your image or surroundings.',
+        'ನಿಮ್ಮ ಸುತ್ತಮುತ್ತಲನ್ನು ವಿವರಿಸಲು AI ವಿಷನ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'आपका परिवेश बताने के लिए AI विज़न खोल रहे हैं।'
+      ),
+      action: { type: 'vision_analyze' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'start camera',
+      'open camera',
+      'turn on camera',
+      'ಕ್ಯಾಮೆರಾ ಪ್ರಾರಂಭಿಸಿ',
+      'ಕ್ಯಾಮೆರಾ ತೆರೆಯಿರಿ',
+      'कैमरा शुरू',
+      'कैमरा खोलो',
+    ])
+  ) {
+    return {
+      intent: 'vision_start_camera',
+      responseText: localizedText(
+        currentLanguage,
+        'AI Vision is ready. You can describe an image.',
+        'AI ವಿಷನ್ ಸಿದ್ಧವಾಗಿದೆ. ನೀವು ಚಿತ್ರವನ್ನು ವಿವರಿಸಬಹುದು.',
+        'AI विज़न तैयार है। आप किसी चित्र का विवरण सुन सकते हैं।'
+      ),
+      action: { type: 'vision_start_camera' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'ai vision',
+      'visual assistance',
+      'take me to the camera',
+      'camera',
+      'vision',
+      'describe',
+      'photo',
+      'image',
+      'ವಿಷನ್',
+      'ಕ್ಯಾಮೆರಾ',
+      'ಎಐ ವಿಷನ್',
+      'एआई विज़न',
+      'विज़न',
+      'कैमरा',
+    ])
+  ) {
+    return {
+      intent: 'open_vision_info',
+      responseText: localizedText(
+        currentLanguage,
+        'AI Vision is ready. You can describe an image.',
+        'AI ವಿಷನ್ ಸಿದ್ಧವಾಗಿದೆ. ನೀವು ಚಿತ್ರವನ್ನು ವಿವರಿಸಬಹುದು.',
+        'AI विज़न तैयार है। आप किसी चित्र का विवरण सुन सकते हैं।'
+      ),
+      action: { type: 'navigate', route: '/vision' },
+      suggestedRoute: '/vision',
+    };
+  }
+
+  // 11. Settings, History, Profile, Logout, Dashboard
+  if (
+    includesAny(lower, [
+      'accessibility',
+      'voice settings',
+      'settings',
+      'preferences',
+      'ಸೆಟ್ಟಿಂಗ್ಸ್',
+      'सेटिंग्स',
+    ])
+  ) {
+    return {
+      intent: 'open_settings',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Accessibility Settings.',
+        'ಪ್ರವೇಶಿಸುವಿಕೆ ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'एक्सेसिबिलिटी सेटिंग्स खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/accessibility-settings' },
+      suggestedRoute: '/accessibility-settings',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'history',
+      'past chats',
+      'conversations',
+      'previous messages',
+      'ಇತಿಹಾಸ',
+      'इतिहास',
+    ])
+  ) {
+    return {
+      intent: 'open_history',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Conversation History.',
+        'ಸಂಭಾಷಣೆ ಇತಿಹಾಸವನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'बातचीत का इतिहास खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/conversation-history' },
+      suggestedRoute: '/conversation-history',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'log out',
+      'logout',
+      'sign out',
+      'ಲಾಗ್ ಔಟ್',
+      'ಸೈನ್ ಔಟ್',
+      'लॉग आउट',
+      'साइन आउट',
+    ])
+  ) {
+    return {
+      intent: 'logout',
+      responseText: localizedText(
+        currentLanguage,
+        'Are you sure you want to sign out? Say yes to confirm or no to cancel.',
+        'ನೀವು ಸೈನ್ ಔಟ್ ಆಗಲು ಖಚಿತವಾಗಿದ್ದೀರಾ? ದೃಢೀಕರಿಸಲು ಹೌದು ಅಥವಾ ರದ್ದುಗೊಳಿಸಲು ಬೇಡ ಎಂದು ಹೇಳಿ.',
+        'क्या आप वाकई साइन आउट करना चाहते हैं? पुष्टि करने के लिए हाँ या रद्द करने के लिए नहीं कहें।'
+      ),
+      action: { type: 'logout' },
+      suggestedRoute: '/profile',
+      requiresConfirmation: true,
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'profile',
+      'my account',
+      'user details',
+      'ಪ್ರೊಫೈಲ್',
+      'प्रोफ़ाइल',
+    ])
+  ) {
+    return {
+      intent: 'open_profile',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening your User Profile.',
+        'ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'आपकी प्रोफ़ाइल खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/profile' },
+      suggestedRoute: '/profile',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'dashboard',
+      'home',
+      'main screen',
+      'ಮುಖಪುಟ',
+      'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+      'डैशबोर्ड',
+      'होम',
+    ])
+  ) {
+    return {
+      intent: 'open_dashboard',
+      responseText: localizedText(
+        currentLanguage,
+        'Returning to the main dashboard.',
+        'ಮುಖ್ಯ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಲಾಗುತ್ತಿದೆ.',
+        'मुख्य डैशबोर्ड पर वापस जा रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/dashboard' },
+      suggestedRoute: '/dashboard',
+    };
+  }
+
+  // 12. Time & Date
+  if (
+    includesAny(lower, [
+      'time',
+      'date',
+      'day is it',
+      'today',
+      'ಸಮಯ',
+      'ದಿನಾಂಕ',
+      'समय',
+      'तारीख',
+    ])
+  ) {
+    return {
+      intent: 'tell_time_date',
+      responseText: formatTimeDate(currentLanguage),
+    };
+  }
+
+  // 13. Help
+  if (
+    includesAny(lower, [
+      'help',
+      'what can you do',
+      'commands',
+      'ಸಹಾಯ',
+      'मदद',
+      'क्या कर सकते',
+    ])
+  ) {
+    return {
+      intent: 'help',
+      responseText: helpResponse(currentLanguage),
+    };
+  }
+
+  // 13.5 Natural question directly on Document Assistant screen -> route to Document Q&A
+  if (
+    context.currentScreen === 'document-reader' &&
+    (cleaned.endsWith('?') ||
+      /^(what|when|where|who|whom|which|how|why|is|are|does|do|can|could|list|find|tell)\b/i.test(
+        cleaned
+      ))
+  ) {
+    return {
+      intent: 'document_ask',
+      responseText: localizedText(
+        currentLanguage,
+        'Searching your document for an answer.',
+        'ಉತ್ತರಕ್ಕಾಗಿ ನಿಮ್ಮ ಡಾಕ್ಯುಮೆಂಟ್ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'उत्तर के लिए आपका दस्तावेज़ देखा जा रहा है।'
+      ),
+      action: { type: 'document_ask', question: cleaned },
+      suggestedRoute: '/document-reader',
+    };
+  }
+
+  // 14. Unrecognized / General conversational fallback
+  return {
+    intent: 'general_query',
+    responseText: localizedText(
+      currentLanguage,
+      `I did not recognize a navigation or app command in "${cleaned}". Say "help" or "what can I do here?" to hear supported commands.`,
+      `"${cleaned}" ಆಜ್ಞೆಯನ್ನು ಗುರುತಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಬೆಂಬಲಿತ ಆಜ್ಞೆಗಳಿಗಾಗಿ "ಸಹಾಯ" ಎಂದು ಹೇಳಿ.`,
+      `"${cleaned}" के लिए कोई ऐप कमांड नहीं मिला। उपलब्ध कमांड सुनने के लिए "मदद" कहें।`
+    ),
+  };
+}

@@ -1,0 +1,253 @@
+import { FontScaleOption, SpeechRateOption, SupportedLanguage, ThemeMode } from './accessibility';
+
+export type VoicePermissionStatus =
+  | 'unknown'
+  | 'granted'
+  | 'denied'
+  | 'blocked';
+
+export type VoiceEngineMode =
+  | 'native'
+  | 'web-speech'
+  | 'unavailable-expo-go'
+  | 'unavailable-browser';
+
+export type VoiceAssistantState =
+  | 'idle'
+  | 'requesting-permission'
+  | 'listening'
+  | 'processing'
+  | 'speaking'
+  | 'awaiting-confirmation'
+  | 'error';
+
+export type VoiceRouteTarget =
+  | '/onboarding'
+  | '/login'
+  | '/register'
+  | '/dashboard'
+  | '/voice-assistant'
+  | '/accessibility-settings'
+  | '/vision'
+  | '/document-reader'
+  | '/work-assistant'
+  | '/conversation-history'
+  | '/profile';
+
+export type ScreenId =
+  | 'onboarding'
+  | 'login'
+  | 'register'
+  | 'dashboard'
+  | 'voice-assistant'
+  | 'accessibility-settings'
+  | 'vision'
+  | 'document-reader'
+  | 'work-assistant'
+  | 'conversation-history'
+  | 'profile';
+
+export type VoiceIntentType =
+  | 'go_home'
+  | 'go_back'
+  | 'open_dashboard'
+  | 'open_voice_assistant'
+  | 'open_settings'
+  | 'onboarding_next'
+  | 'onboarding_prev'
+  | 'onboarding_skip'
+  | 'auth_guest_demo'
+  | 'open_register'
+  | 'open_login'
+  | 'open_vision_info'
+  | 'open_vision'
+  | 'vision_start_camera'
+  | 'vision_capture'
+  | 'vision_flip_camera'
+  | 'vision_close_camera'
+  | 'vision_read_text'
+  | 'vision_identify_object'
+  | 'vision_analyze'
+  | 'vision_read_description'
+  | 'open_document_info'
+  | 'open_document'
+  | 'document_upload'
+  | 'document_read'
+  | 'document_next_page'
+  | 'document_prev_page'
+  | 'document_jump_page'
+  | 'document_pause'
+  | 'document_resume'
+  | 'document_repeat_paragraph'
+  | 'document_next_paragraph'
+  | 'document_prev_paragraph'
+  | 'document_read_headings'
+  | 'document_read_tables'
+  | 'document_info'
+  | 'document_summarize'
+  | 'document_ask'
+  | 'document_delete'
+  | 'open_work_info'
+  | 'open_work'
+  | 'work_create_resume'
+  | 'work_draft_email'
+  | 'work_send_email'
+  | 'work_show_tasks'
+  | 'work_create_task'
+  | 'open_history'
+  | 'open_profile'
+  | 'create_task'
+  | 'follow_up_repeat'
+  | 'follow_up_open'
+  | 'change_language'
+  | 'set_theme_mode'
+  | 'toggle_high_contrast'
+  | 'change_font_size'
+  | 'change_speech_rate'
+  | 'change_speech_volume'
+  | 'explain_current_screen'
+  | 'confirm_action'
+  | 'cancel_action'
+  | 'logout'
+  | 'tell_time_date'
+  | 'help'
+  | 'stop_speaking'
+  | 'general_query';
+
+export type VoiceAction =
+  | { type: 'navigate'; route: VoiceRouteTarget }
+  | { type: 'go_back' }
+  | { type: 'onboarding_next' }
+  | { type: 'onboarding_prev' }
+  | { type: 'onboarding_skip' }
+  | { type: 'auth_guest_demo' }
+  | { type: 'set_language'; language: SupportedLanguage }
+  | { type: 'set_theme_mode'; themeMode: ThemeMode }
+  | { type: 'set_high_contrast'; enabled: boolean }
+  | { type: 'set_font_scale'; fontScale: FontScaleOption }
+  | { type: 'set_speech_rate'; speechRate: SpeechRateOption }
+  | { type: 'set_speech_volume'; volume: number }
+  | { type: 'create_task'; title: string }
+  | { type: 'vision_start_camera' }
+  | { type: 'vision_capture' }
+  | { type: 'vision_flip_camera' }
+  | { type: 'vision_close_camera' }
+  | { type: 'vision_read_text' }
+  | { type: 'vision_identify_object' }
+  | { type: 'vision_analyze' }
+  | { type: 'vision_read_description' }
+  | { type: 'document_upload' }
+  | { type: 'document_read' }
+  | { type: 'document_next_page' }
+  | { type: 'document_prev_page' }
+  | { type: 'document_jump_page'; pageNumber: number }
+  | { type: 'document_pause' }
+  | { type: 'document_resume' }
+  | { type: 'document_repeat_paragraph' }
+  | { type: 'document_next_paragraph' }
+  | { type: 'document_prev_paragraph' }
+  | { type: 'document_read_headings' }
+  | { type: 'document_read_tables' }
+  | { type: 'document_info' }
+  | { type: 'document_summarize' }
+  | { type: 'document_ask'; question?: string }
+  | { type: 'document_delete' }
+  | { type: 'work_create_resume' }
+  | { type: 'work_draft_email' }
+  | { type: 'work_send_email' }
+  | { type: 'work_show_tasks' }
+  | { type: 'explain_current_screen' }
+  | { type: 'confirm_action' }
+  | { type: 'cancel_action' }
+  | { type: 'logout' }
+  | { type: 'repeat_last' }
+  | { type: 'stop_speaking' };
+
+export interface VoiceConversationContext {
+  lastIntent?: VoiceIntentType;
+  lastSuggestedRoute?: VoiceRouteTarget;
+  lastAssistantResponse?: string;
+  lastHighContrastChange?: boolean;
+  currentScreen?: ScreenId;
+  hasPendingConfirmation?: boolean;
+}
+
+export interface VoiceCommandResult {
+  intent: VoiceIntentType;
+  responseText: string;
+  action?: VoiceAction;
+  suggestedRoute?: VoiceRouteTarget;
+  params?: Record<string, unknown>;
+  requiresConfirmation?: boolean;
+  confidence?: number;
+}
+
+export interface VoiceTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  language: SupportedLanguage;
+  timestamp: string;
+  intent?: VoiceIntentType;
+}
+
+export interface ActionExecutionOutcome {
+  success: boolean;
+  spokenMessage: string;
+  alreadySpoken?: boolean;
+  errorCode?:
+    | 'missing_document'
+    | 'missing_image'
+    | 'missing_email_draft'
+    | 'permission_denied'
+    | 'network_error'
+    | 'ai_unavailable'
+    | 'action_failed';
+}
+
+export interface ScreenActionHandlers {
+  describeScreen?: () => string;
+  onboardingNext?: () => Promise<ActionExecutionOutcome>;
+  onboardingPrev?: () => Promise<ActionExecutionOutcome>;
+  onboardingSkip?: () => Promise<ActionExecutionOutcome>;
+  loginGuestDemo?: () => Promise<ActionExecutionOutcome>;
+  startCamera?: () => Promise<ActionExecutionOutcome>;
+  capturePhoto?: () => Promise<ActionExecutionOutcome>;
+  flipCamera?: () => Promise<ActionExecutionOutcome>;
+  closeCamera?: () => Promise<ActionExecutionOutcome>;
+  readTextVision?: () => Promise<ActionExecutionOutcome>;
+  identifyObjectVision?: () => Promise<ActionExecutionOutcome>;
+  analyzeImage?: () => Promise<ActionExecutionOutcome>;
+  readVisionDescription?: () => Promise<ActionExecutionOutcome>;
+  uploadDocument?: () => Promise<ActionExecutionOutcome>;
+  readDocument?: () => Promise<ActionExecutionOutcome>;
+  nextPage?: () => Promise<ActionExecutionOutcome>;
+  prevPage?: () => Promise<ActionExecutionOutcome>;
+  jumpToPage?: (pageNumber: number) => Promise<ActionExecutionOutcome>;
+  pauseDocument?: () => Promise<ActionExecutionOutcome>;
+  resumeDocument?: () => Promise<ActionExecutionOutcome>;
+  repeatParagraph?: () => Promise<ActionExecutionOutcome>;
+  nextParagraph?: () => Promise<ActionExecutionOutcome>;
+  prevParagraph?: () => Promise<ActionExecutionOutcome>;
+  readHeadings?: () => Promise<ActionExecutionOutcome>;
+  readTables?: () => Promise<ActionExecutionOutcome>;
+  getDocumentInfo?: () => Promise<ActionExecutionOutcome>;
+  summarizeDocument?: () => Promise<ActionExecutionOutcome>;
+  askDocument?: (question?: string) => Promise<ActionExecutionOutcome>;
+  deleteDocument?: () => Promise<ActionExecutionOutcome>;
+  hasActiveDocument?: () => boolean;
+  showTasks?: () => Promise<ActionExecutionOutcome>;
+  createTask?: (title: string) => Promise<ActionExecutionOutcome>;
+  createResume?: () => Promise<ActionExecutionOutcome>;
+  draftEmail?: () => Promise<ActionExecutionOutcome>;
+  sendEmail?: () => Promise<ActionExecutionOutcome>;
+  hasEmailDraft?: () => boolean;
+  logout?: () => Promise<ActionExecutionOutcome>;
+}
+
+export interface PendingVoiceConfirmation {
+  intent: VoiceIntentType;
+  promptMessage: string;
+  confirm: () => Promise<ActionExecutionOutcome>;
+  cancelMessage: string;
+}

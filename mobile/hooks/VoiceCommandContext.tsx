@@ -1,0 +1,715 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AccessibilityInfo, AppState, Linking, Platform } from 'react-native';
+import { router, usePathname } from 'expo-router';
+import {
+  ActiveVoiceSession,
+  checkMicrophonePermission,
+  createWorkTask,
+  defaultScreenActionRegistry,
+  detectVoiceEngine,
+  handleVoiceCommand,
+  parseRemoteVoiceCommand,
+  recordConversationTurn,
+  requestMicrophonePermission,
+  sendAssistantChat,
+  speakText,
+  startSpeechRecognitionSession,
+  stopSpeech,
+  subscribeSpeechPlayback,
+} from '@/services';
+import {
+  ActionExecutionOutcome,
+  PendingVoiceConfirmation,
+  ScreenActionHandlers,
+  ScreenId,
+  SupportedLanguage,
+  VoiceAssistantState,
+  VoiceConversationContext,
+  VoiceEngineMode,
+  VoicePermissionStatus,
+  VoiceRouteTarget,
+  VoiceTurn,
+} from '@/types';
+import { useAccessibility } from './AccessibilityContext';
+import { useAuth } from './AuthContext';
+
+export function normalizePathnameToScreenId(
+  pathname: string | null | undefined
+): ScreenId | undefined {
+  if (!pathname) return undefined;
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  switch (clean) {
+    case '/onboarding':
+      return 'onboarding';
+    case '/login':
+      return 'login';
+    case '/register':
+      return 'register';
+    case '/dashboard':
+      return 'dashboard';
+    case '/voice-assistant':
+      return 'voice-assistant';
+    case '/vision':
+      return 'vision';
+    case '/document-reader':
+      return 'document-reader';
+    case '/work-assistant':
+      return 'work-assistant';
+    case '/conversation-history':
+      return 'conversation-history';
+    case '/profile':
+      return 'profile';
+    case '/accessibility-settings':
+      return 'accessibility-settings';
+    default:
+      return undefined;
+  }
+}
+
+export function isGlobalVoiceBarVisibleRoute(
+  pathname: string | null | undefined
+): boolean {
+  const screenId = normalizePathnameToScreenId(pathname);
+  return Boolean(screenId && screenId !== 'voice-assistant');
+}
+
+interface VoiceCommandContextValue {
+  engineMode: VoiceEngineMode;
+  permissionStatus: VoicePermissionStatus;
+  assistantState: VoiceAssistantState;
+  liveTranscript: string;
+  errorMessage: string;
+  lastSpokenFeedback: string;
+  turns: VoiceTurn[];
+  currentScreen?: ScreenId;
+  continuousListening: boolean;
+  setContinuousListening: (enabled: boolean) => void;
+  toggleContinuousListening: () => void;
+  pendingConfirmation: PendingVoiceConfirmation | null;
+  confirmPendingAction: () => Promise<void>;
+  cancelPendingAction: () => void;
+  startListening: () => Promise<void>;
+  stopListening: () => void;
+  stopAudio: () => void;
+  submitCommandText: (rawText: string) => Promise<void>;
+  describeCurrentScreen: () => void;
+  openDeviceSettings: () => void;
+  clearTurns: () => void;
+  speakResponse: (
+    text: string,
+    languageOverride?: SupportedLanguage,
+    onSpeechFinished?: () => void
+  ) => void;
+  registerScreenActions: (
+    screenId: ScreenId,
+    handlers: ScreenActionHandlers
+  ) => () => void;
+}
+
+const VoiceCommandContext = createContext<VoiceCommandContextValue | null>(
+  null
+);
+
+export function VoiceCommandProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { settings, updateSettings, triggerHaptic, announce } =
+    useAccessibility();
+  const { session, logout } = useAuth();
+  const pathname = usePathname();
+  const currentScreen = normalizePathnameToScreenId(pathname);
+
+  const [engineMode] = useState<VoiceEngineMode>(() => detectVoiceEngine());
+  const [permissionStatus, setPermissionStatus] =
+    useState<VoicePermissionStatus>('unknown');
+  const [assistantState, setAssistantState] =
+    useState<VoiceAssistantState>('idle');
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [lastSpokenFeedback, setLastSpokenFeedback] = useState('');
+  const [turns, setTurns] = useState<VoiceTurn[]>([]);
+  const [continuousListening, setContinuousListeningState] = useState(false);
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingVoiceConfirmation | null>(null);
+
+  const activeSessionRef = useRef<ActiveVoiceSession | null>(null);
+  const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const continuousRef = useRef(false);
+  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
+  const assistantStateRef = useRef<VoiceAssistantState>('idle');
+  const contextRef = useRef<VoiceConversationContext>({});
+  const conversationIdRef = useRef<string>(`voice_${Date.now()}`);
+  const turnsRef = useRef<VoiceTurn[]>([]);
+  turnsRef.current = turns;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const pendingConfirmationRef = useRef<PendingVoiceConfirmation | null>(null);
+  pendingConfirmationRef.current = pendingConfirmation;
+  const currentScreenRef = useRef<ScreenId | undefined>(currentScreen);
+  currentScreenRef.current = currentScreen;
+  const accessTokenRef = useRef<string | null | undefined>(session?.accessToken);
+  accessTokenRef.current = session?.accessToken;
+
+  const updateAssistantState = useCallback((next: VoiceAssistantState) => {
+    assistantStateRef.current = next;
+    setAssistantState(next);
+  }, []);
+
+  const clearResumeTimer = useCallback(() => {
+    if (resumeTimerRef.current) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  }, []);
+
+  const stopListening = useCallback(() => {
+    clearResumeTimer();
+    activeSessionRef.current?.stop();
+    activeSessionRef.current = null;
+  }, [clearResumeTimer]);
+
+  const setContinuousListening = useCallback(
+    (enabled: boolean) => {
+      continuousRef.current = enabled;
+      setContinuousListeningState(enabled);
+      if (!enabled) {
+        clearResumeTimer();
+        if (assistantStateRef.current === 'listening') {
+          activeSessionRef.current?.stop();
+          activeSessionRef.current = null;
+        }
+      }
+    },
+    [clearResumeTimer]
+  );
+
+  // Stop background listening whenever the app goes inactive or backgrounded (Android battery/privacy compliance)
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextAppState) => {
+      appStateRef.current = nextAppState;
+      if (nextAppState !== 'active') {
+        clearResumeTimer();
+        activeSessionRef.current?.abort();
+        activeSessionRef.current = null;
+        if (continuousRef.current) {
+          continuousRef.current = false;
+          setContinuousListeningState(false);
+        }
+        stopSpeech();
+        updateAssistantState('idle');
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [clearResumeTimer, updateAssistantState]);
+
+  useEffect(() => {
+    checkMicrophonePermission().then(setPermissionStatus).catch(() => {});
+    return () => {
+      clearResumeTimer();
+      activeSessionRef.current?.abort();
+      activeSessionRef.current = null;
+      stopSpeech();
+    };
+  }, [clearResumeTimer]);
+
+  const startListeningRef = useRef<() => Promise<void>>(async () => {});
+
+  const scheduleContinuousResume = useCallback(() => {
+    clearResumeTimer();
+    if (
+      !continuousRef.current ||
+      appStateRef.current !== 'active' ||
+      assistantStateRef.current === 'listening' ||
+      assistantStateRef.current === 'processing'
+    ) {
+      return;
+    }
+    resumeTimerRef.current = setTimeout(() => {
+      if (continuousRef.current && appStateRef.current === 'active') {
+        startListeningRef.current().catch(() => {});
+      }
+    }, 450);
+  }, [clearResumeTimer]);
+
+  const speakResponse = useCallback(
+    (
+      text: string,
+      languageOverride?: SupportedLanguage,
+      onSpeechFinished?: () => void
+    ) => {
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      const current = settingsRef.current;
+      setLastSpokenFeedback(cleaned);
+
+      if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
+        AccessibilityInfo.announceForAccessibility(cleaned);
+      }
+
+      const finish = () => {
+        updateAssistantState(
+          pendingConfirmationRef.current ? 'awaiting-confirmation' : 'idle'
+        );
+        onSpeechFinished?.();
+        scheduleContinuousResume();
+      };
+
+      if (!current.voiceFeedbackEnabled) {
+        finish();
+        return;
+      }
+
+      updateAssistantState('speaking');
+      speakText(cleaned, {
+        language: languageOverride ?? current.language,
+        rate: current.speechRate,
+        volume: current.speechVolume ?? 1,
+        interrupt: true,
+        onDone: finish,
+        onError: finish,
+      });
+    },
+    [scheduleContinuousResume, updateAssistantState]
+  );
+
+  const handleDeferredScreenOutcome = useCallback(
+    (outcome: ActionExecutionOutcome) => {
+      setLastSpokenFeedback(outcome.spokenMessage);
+      if (!outcome.success && outcome.errorCode) {
+        setErrorMessage(outcome.spokenMessage);
+        triggerHaptic('error');
+      } else {
+        triggerHaptic('success');
+      }
+      if (!outcome.alreadySpoken) {
+        speakResponse(outcome.spokenMessage);
+      }
+    },
+    [speakResponse, triggerHaptic]
+  );
+
+  const submitCommandText = useCallback(
+    async (rawText: string) => {
+      const cleaned = rawText.trim();
+      if (!cleaned) return;
+
+      clearResumeTimer();
+      const current = settingsRef.current;
+      updateAssistantState('processing');
+      setErrorMessage('');
+      setLiveTranscript('');
+
+      const userTurn: VoiceTurn = {
+        id: `user_${Date.now()}`,
+        role: 'user',
+        text: cleaned,
+        language: current.language,
+        timestamp: new Date().toISOString(),
+      };
+
+      const outcome = await handleVoiceCommand({
+        rawText: cleaned,
+        currentScreen: currentScreenRef.current,
+        settings: current,
+        context: contextRef.current,
+        pendingConfirmation: pendingConfirmationRef.current,
+        history: turnsRef.current,
+        conversationId: conversationIdRef.current,
+        accessToken: accessTokenRef.current,
+        onDeferredOutcome: handleDeferredScreenOutcome,
+        deps: {
+          navigate: (route: VoiceRouteTarget) => {
+            router.push(route);
+          },
+          goBack: () => {
+            router.back();
+          },
+          canGoBack: () => router.canGoBack(),
+          updateSettings,
+          createWorkTask: async (title: string) => {
+            await createWorkTask(
+              title,
+              'medium',
+              undefined,
+              undefined,
+              accessTokenRef.current
+            );
+          },
+          logout: async () => {
+            await logout();
+            router.replace('/login');
+          },
+          parseRemoteCommand: parseRemoteVoiceCommand,
+          sendChat: sendAssistantChat,
+          registry: defaultScreenActionRegistry,
+        },
+      });
+
+      if (outcome.conversationId) {
+        conversationIdRef.current = outcome.conversationId;
+      }
+
+      pendingConfirmationRef.current = outcome.pendingConfirmation;
+      setPendingConfirmation(outcome.pendingConfirmation);
+
+      contextRef.current = {
+        lastIntent: outcome.intent,
+        lastSuggestedRoute:
+          outcome.suggestedRoute ?? contextRef.current.lastSuggestedRoute,
+        lastAssistantResponse:
+          outcome.intent === 'stop_speaking'
+            ? contextRef.current.lastAssistantResponse
+            : outcome.spokenText,
+        lastHighContrastChange:
+          outcome.highContrastChangedTo !== undefined
+            ? outcome.highContrastChangedTo
+            : contextRef.current.lastHighContrastChange,
+        currentScreen: currentScreenRef.current,
+        hasPendingConfirmation: Boolean(outcome.pendingConfirmation),
+      };
+
+      const assistantTurn: VoiceTurn = {
+        id: `assistant_${Date.now() + 1}`,
+        role: 'assistant',
+        text: outcome.spokenText,
+        language: outcome.responseLanguage,
+        timestamp: new Date().toISOString(),
+        intent: outcome.intent,
+      };
+
+      setTurns((prev) => [...prev, userTurn, assistantTurn]);
+      setLastSpokenFeedback(outcome.spokenText);
+      triggerHaptic(outcome.executed ? 'success' : 'light');
+
+      recordConversationTurn({
+        conversationId: conversationIdRef.current,
+        source: 'voice',
+        title: cleaned,
+        userText: cleaned,
+        assistantText: outcome.spokenText,
+        language: outcome.responseLanguage,
+      }).catch(() => {});
+
+      if (outcome.intent === 'stop_speaking') {
+        await stopSpeech();
+        updateAssistantState('idle');
+        return;
+      }
+
+      if (outcome.deferredSpeechExpected) {
+        // The mounted destination screen action will speak the real execution result.
+        return;
+      }
+
+      if (outcome.shouldSpeak) {
+        speakResponse(outcome.spokenText, outcome.responseLanguage);
+      } else {
+        updateAssistantState(outcome.pendingConfirmation ? 'awaiting-confirmation' : 'idle');
+      }
+    },
+    [
+      clearResumeTimer,
+      handleDeferredScreenOutcome,
+      logout,
+      speakResponse,
+      triggerHaptic,
+      updateAssistantState,
+      updateSettings,
+    ]
+  );
+
+  const stopAudio = useCallback(() => {
+    stopSpeech();
+    if (assistantStateRef.current === 'speaking') {
+      updateAssistantState(
+        pendingConfirmationRef.current ? 'awaiting-confirmation' : 'idle'
+      );
+    }
+  }, [updateAssistantState]);
+
+  const startListening = useCallback(async () => {
+    if (assistantStateRef.current === 'listening') {
+      stopListening();
+      return;
+    }
+
+    clearResumeTimer();
+    await stopSpeech();
+    setErrorMessage('');
+    setLiveTranscript('');
+    updateAssistantState('requesting-permission');
+
+    const permResult = await requestMicrophonePermission();
+    setPermissionStatus(permResult.status);
+
+    if (permResult.status !== 'granted') {
+      const msg =
+        permResult.errorMessage ??
+        'Microphone permission is required to use voice commands.';
+      setErrorMessage(msg);
+      updateAssistantState('error');
+      setContinuousListening(false);
+      triggerHaptic('error');
+      announce(msg);
+      return;
+    }
+
+    let gotFinalResult = false;
+
+    const activeSess = startSpeechRecognitionSession(
+      settingsRef.current.language,
+      {
+        onStart: () => {
+          updateAssistantState('listening');
+          triggerHaptic('medium');
+        },
+        onPartialResult: (partial) => {
+          setLiveTranscript(partial);
+        },
+        onFinalResult: (finalText) => {
+          gotFinalResult = true;
+          activeSessionRef.current = null;
+          submitCommandText(finalText);
+        },
+        onError: (friendlyMessage, code) => {
+          activeSessionRef.current = null;
+          if (code === 'aborted') {
+            updateAssistantState('idle');
+            return;
+          }
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            if (engineMode === 'native' || engineMode === 'web-speech') {
+              setPermissionStatus('denied');
+            }
+            setContinuousListening(false);
+          }
+          setErrorMessage(friendlyMessage);
+          updateAssistantState('error');
+          triggerHaptic('error');
+          announce(friendlyMessage);
+          if (
+            continuousRef.current &&
+            code === 'no-speech' &&
+            appStateRef.current === 'active'
+          ) {
+            scheduleContinuousResume();
+          }
+        },
+        onEnd: () => {
+          activeSessionRef.current = null;
+          if (!gotFinalResult) {
+            if (assistantStateRef.current === 'listening') {
+              updateAssistantState('idle');
+            }
+            if (continuousRef.current && appStateRef.current === 'active') {
+              scheduleContinuousResume();
+            }
+          }
+        },
+      }
+    );
+
+    if (!activeSess) {
+      updateAssistantState('error');
+      setContinuousListening(false);
+      return;
+    }
+
+    activeSessionRef.current = activeSess;
+  }, [
+    announce,
+    clearResumeTimer,
+    engineMode,
+    scheduleContinuousResume,
+    setContinuousListening,
+    stopListening,
+    submitCommandText,
+    triggerHaptic,
+    updateAssistantState,
+  ]);
+
+  startListeningRef.current = startListening;
+
+  useEffect(() => {
+    const unsubSpeech = subscribeSpeechPlayback((speaking) => {
+      if (speaking) {
+        clearResumeTimer();
+        if (
+          assistantStateRef.current !== 'listening' &&
+          assistantStateRef.current !== 'processing'
+        ) {
+          updateAssistantState('speaking');
+        }
+      } else if (assistantStateRef.current === 'speaking') {
+        updateAssistantState(
+          pendingConfirmationRef.current ? 'awaiting-confirmation' : 'idle'
+        );
+        scheduleContinuousResume();
+      }
+    });
+    return unsubSpeech;
+  }, [clearResumeTimer, scheduleContinuousResume, updateAssistantState]);
+
+  const toggleContinuousListening = useCallback(() => {
+    const next = !continuousRef.current;
+    setContinuousListening(next);
+    const lang = settingsRef.current.language;
+    const msg = next
+      ? lang === 'kn'
+        ? 'ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆ ಆನ್ ಮಾಡಲಾಗಿದೆ.'
+        : lang === 'hi'
+          ? 'निरंतर हैंड्स-फ्री सुनना चालू हो गया है।'
+          : 'Continuous hands-free listening enabled.'
+      : lang === 'kn'
+        ? 'ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆ ಆಫ್ ಮಾಡಲಾಗಿದೆ.'
+        : lang === 'hi'
+          ? 'निरंतर हैंड्स-फ्री सुनना बंद कर दिया गया है।'
+          : 'Continuous hands-free listening disabled.';
+
+    if (next) {
+      speakResponse(msg, lang, () => {
+        startListening().catch(() => {});
+      });
+    } else {
+      speakResponse(msg, lang);
+    }
+  }, [setContinuousListening, speakResponse, startListening]);
+
+  const confirmPendingAction = useCallback(async () => {
+    const pending = pendingConfirmationRef.current;
+    if (!pending) return;
+    pendingConfirmationRef.current = null;
+    setPendingConfirmation(null);
+    updateAssistantState('processing');
+    try {
+      const outcome = await pending.confirm();
+      speakResponse(outcome.spokenMessage);
+    } catch {
+      speakResponse('Could not complete the confirmed action.');
+    }
+  }, [speakResponse, updateAssistantState]);
+
+  const cancelPendingAction = useCallback(() => {
+    const pending = pendingConfirmationRef.current;
+    pendingConfirmationRef.current = null;
+    setPendingConfirmation(null);
+    const msg = pending?.cancelMessage ?? 'Action cancelled.';
+    speakResponse(msg);
+  }, [speakResponse]);
+
+  const describeCurrentScreen = useCallback(() => {
+    const description = defaultScreenActionRegistry.getScreenDescription(
+      currentScreenRef.current,
+      settingsRef.current.language
+    );
+    speakResponse(description);
+  }, [speakResponse]);
+
+  const openDeviceSettings = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      Linking.openSettings().catch(() => {});
+    }
+  }, []);
+
+  const clearTurns = useCallback(() => {
+    stopSpeech();
+    setTurns([]);
+    setLiveTranscript('');
+    setErrorMessage('');
+    setLastSpokenFeedback('');
+    pendingConfirmationRef.current = null;
+    setPendingConfirmation(null);
+    contextRef.current = {};
+    conversationIdRef.current = `voice_${Date.now()}`;
+    updateAssistantState('idle');
+    announce('Voice session cleared.', { speak: false });
+  }, [announce, updateAssistantState]);
+
+  const registerScreenActions = useCallback(
+    (screenId: ScreenId, handlers: ScreenActionHandlers) => {
+      return defaultScreenActionRegistry.register(screenId, handlers);
+    },
+    []
+  );
+
+  const value = useMemo<VoiceCommandContextValue>(
+    () => ({
+      engineMode,
+      permissionStatus,
+      assistantState,
+      liveTranscript,
+      errorMessage,
+      lastSpokenFeedback,
+      turns,
+      currentScreen,
+      continuousListening,
+      setContinuousListening,
+      toggleContinuousListening,
+      pendingConfirmation,
+      confirmPendingAction,
+      cancelPendingAction,
+      startListening,
+      stopListening,
+      stopAudio,
+      submitCommandText,
+      describeCurrentScreen,
+      openDeviceSettings,
+      clearTurns,
+      speakResponse,
+      registerScreenActions,
+    }),
+    [
+      assistantState,
+      cancelPendingAction,
+      clearTurns,
+      confirmPendingAction,
+      continuousListening,
+      currentScreen,
+      describeCurrentScreen,
+      engineMode,
+      errorMessage,
+      lastSpokenFeedback,
+      liveTranscript,
+      openDeviceSettings,
+      pendingConfirmation,
+      permissionStatus,
+      registerScreenActions,
+      setContinuousListening,
+      speakResponse,
+      startListening,
+      stopAudio,
+      stopListening,
+      submitCommandText,
+      toggleContinuousListening,
+      turns,
+    ]
+  );
+
+  return (
+    <VoiceCommandContext.Provider value={value}>
+      {children}
+    </VoiceCommandContext.Provider>
+  );
+}
+
+export function useVoiceCommands(): VoiceCommandContextValue {
+  const ctx = useContext(VoiceCommandContext);
+  if (!ctx) {
+    throw new Error(
+      'useVoiceCommands must be used within a VoiceCommandProvider'
+    );
+  }
+  return ctx;
+}

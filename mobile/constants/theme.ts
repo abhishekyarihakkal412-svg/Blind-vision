@@ -1,0 +1,142 @@
+import { ThemePalette } from '@/types';
+
+/**
+ * VisionMate design tokens.
+ * Default dark palette uses deep navy and vibrant accessible blue.
+ * High-contrast palettes maximize luminance contrast (WCAG AAA targets).
+ */
+export const DARK_PALETTE: ThemePalette = {
+  mode: 'dark',
+  highContrast: false,
+  background: '#060D1F',
+  backgroundGradient: ['#050B1A', '#0A1736', '#0E234D'],
+  surface: '#0F1E3E',
+  surfaceElevated: '#152852',
+  surfacePressed: '#1C356B',
+  primary: '#3B82F6',
+  primaryPressed: '#2563EB',
+  primaryText: '#FFFFFF',
+  secondary: '#60A5FA',
+  accent: '#38BDF8',
+  textPrimary: '#F8FAFC',
+  textSecondary: '#CBD5E1',
+  textMuted: '#94A3B8',
+  border: '#233B6E',
+  borderFocused: '#60A5FA',
+  success: '#22C55E',
+  warning: '#FBBF24',
+  danger: '#F87171',
+  dangerBackground: 'rgba(248, 113, 113, 0.14)',
+  cardGradient: ['#12244A', '#0D1B38'],
+  micIdle: ['#2563EB', '#1D4ED8'],
+  micListening: ['#0EA5E9', '#0284C7'],
+  micProcessing: ['#6366F1', '#4338CA'],
+  shadowColor: '#000000',
+};
+
+export const LIGHT_PALETTE: ThemePalette = {
+  mode: 'light',
+  highContrast: false,
+  background: '#F1F5FB',
+  backgroundGradient: ['#F8FAFF', '#EEF3FC', '#E3ECFA'],
+  surface: '#FFFFFF',
+  surfaceElevated: '#F8FAFC',
+  surfacePressed: '#E2E8F0',
+  primary: '#1D4ED8',
+  primaryPressed: '#1E40AF',
+  primaryText: '#FFFFFF',
+  secondary: '#0F2957',
+  accent: '#0284C7',
+  textPrimary: '#0B1633',
+  textSecondary: '#334155',
+  textMuted: '#475569',
+  border: '#CBD5E1',
+  borderFocused: '#1D4ED8',
+  success: '#15803D',
+  warning: '#B45309',
+  danger: '#B91C1C',
+  dangerBackground: '#FEE2E2',
+  cardGradient: ['#FFFFFF', '#F3F7FF'],
+  micIdle: ['#1D4ED8', '#1E3A8A'],
+  micListening: ['#0284C7', '#0369A1'],
+  micProcessing: ['#4338CA', '#3730A3'],
+  shadowColor: '#0F172A',
+};
+
+export const HIGH_CONTRAST_DARK_PALETTE: ThemePalette = {
+  mode: 'dark',
+  highContrast: true,
+  background: '#000000',
+  backgroundGradient: ['#000000', '#000000', '#000000'],
+  surface: '#0A0A0A',
+  surfaceElevated: '#141414',
+  surfacePressed: '#222222',
+  primary: '#FFE600',
+  primaryPressed: '#FFD000',
+  primaryText: '#000000',
+  secondary: '#00E5FF',
+  accent: '#00E5FF',
+  textPrimary: '#FFFFFF',
+  textSecondary: '#F1F5F9',
+  textMuted: '#E2E8F0',
+  border: '#FFFFFF',
+  borderFocused: '#FFE600',
+  success: '#00FF85',
+  warning: '#FFE600',
+  danger: '#FF6B6B',
+  dangerBackground: '#2B0000',
+  cardGradient: ['#0A0A0A', '#0A0A0A'],
+  micIdle: ['#FFE600', '#FFD000'],
+  micListening: ['#00E5FF', '#00B8D4'],
+  micProcessing: ['#FF9100', '#FF6D00'],
+  shadowColor: '#000000',
+};
+
+export const HIGH_CONTRAST_LIGHT_PALETTE: ThemePalette = {
+  mode: 'light',
+  highContrast: true,
+  background: '#FFFFFF',
+  backgroundGradient: ['#FFFFFF', '#FFFFFF', '#FFFFFF'],
+  surface: '#FFFFFF',
+  surfaceElevated: '#F5F5F5',
+  surfacePressed: '#E5E5E5',
+  primary: '#001F6B',
+  primaryPressed: '#001242',
+  primaryText: '#FFFFFF',
+  secondary: '#000000',
+  accent: '#003C9E',
+  textPrimary: '#000000',
+  textSecondary: '#111111',
+  textMuted: '#1F2937',
+  border: '#000000',
+  borderFocused: '#001F6B',
+  success: '#005A1E',
+  warning: '#7C2D12',
+  danger: '#990000',
+  dangerBackground: '#FFE5E5',
+  cardGradient: ['#FFFFFF', '#FFFFFF'],
+  micIdle: ['#001F6B', '#001242'],
+  micListening: ['#003C9E', '#002766'],
+  micProcessing: ['#4A0072', '#32004E'],
+  shadowColor: '#000000',
+};
+
+export const SPACING = {
+  xs: 6,
+  sm: 10,
+  md: 16,
+  lg: 22,
+  xl: 28,
+  xxl: 36,
+} as const;
+
+export const RADIUS = {
+  sm: 10,
+  md: 16,
+  lg: 22,
+  xl: 28,
+  pill: 999,
+} as const;
+
+export const MIN_TOUCH_TARGET = 56;
+
