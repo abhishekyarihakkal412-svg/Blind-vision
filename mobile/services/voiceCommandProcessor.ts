@@ -177,11 +177,344 @@ export function processVoiceCommand(
     }
   }
 
+  // 0.75 Smart Voice Navigation Commands (multilingual, before generic screen help & fallback)
+  if (
+    includesAny(lower, [
+      'where am i now',
+      'my current location',
+      'current location',
+      'what is my location',
+      'ನಾನು ಈಗ ಎಲ್ಲಿದ್ದೇನೆ',
+      'ನಾನು ಎಲ್ಲಿದ್ದೇನೆ',
+      'ನನ್ನ ಸ್ಥಳ',
+      'मैं अभी कहाँ हूँ',
+      'मेरी लोकेशन',
+      'मैं कहाँ हूँ',
+    ]) ||
+    (context.currentScreen === 'navigation' && includesAny(lower, ['where am i']))
+  ) {
+    return {
+      intent: 'nav_where_am_i',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking your current GPS location.',
+        'ನಿಮ್ಮ ಪ್ರಸ್ತುತ GPS ಸ್ಥಳವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'आपकी वर्तमान GPS लोकेशन जांची जा रही है।'
+      ),
+      action: { type: 'nav_where_am_i' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'how far is my destination',
+      'how far am i',
+      'distance to destination',
+      'remaining distance',
+      'ಎಷ್ಟು ದೂರ',
+      'कितनी दूर',
+      'कितना दूर',
+    ]) ||
+    (context.currentScreen === 'navigation' && includesAny(lower, ['how far']))
+  ) {
+    return {
+      intent: 'nav_how_far',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking remaining distance to your destination.',
+        'ಗಮ್ಯಸ್ಥಾನದ ಉಳಿದ ದೂರವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'गंतव्य तक शेष दूरी जांची जा रही है।'
+      ),
+      action: { type: 'nav_how_far' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'repeat nearby places',
+      'repeat nearby results',
+      'repeat nearby',
+      'list nearby places again',
+      'ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಮತ್ತೆ ಹೇಳಿ',
+      'पास के स्थान दोहराएं',
+    ])
+  ) {
+    return {
+      intent: 'nav_repeat_nearby',
+      responseText: localizedText(
+        currentLanguage,
+        'Repeating nearby places and distances.',
+        'ಹತ್ತಿರದ ಸ್ಥಳಗಳು ಮತ್ತು ದೂರವನ್ನು ಮತ್ತೆ ಹೇಳಲಾಗುತ್ತಿದೆ.',
+        'पास के स्थान और दूरी दोहराई जा रही है।'
+      ),
+      action: { type: 'nav_repeat_nearby' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'repeat the last direction',
+      'repeat last direction',
+      'repeat direction',
+      'repeat turn',
+      'repeat navigation instruction',
+      'ಹಿಂದಿನ ದಿಕ್ಕನ್ನು',
+      'ಕೊನೆಯ ದಿಕ್ಕನ್ನು ಮತ್ತೆ',
+      'ದಿಕ್ಕು ಮತ್ತೆ ಹೇಳಿ',
+      'पिछला निर्देश दोहराएं',
+      'आखिरी दिशा दोहराएं',
+    ]) ||
+    (context.currentScreen === 'navigation' &&
+      includesAny(lower, ['repeat instruction', 'repeat']))
+  ) {
+    return {
+      intent: 'nav_repeat_instruction',
+      responseText: localizedText(
+        currentLanguage,
+        'Repeating your last walking direction.',
+        'ನಿಮ್ಮ ಹಿಂದಿನ ನಡಿಗೆಯ ದಿಕ್ಕನ್ನು ಮತ್ತೆ ಹೇಳಲಾಗುತ್ತಿದೆ.',
+        'आपका पिछला पैदल निर्देश दोहराया जा रहा है।'
+      ),
+      action: { type: 'nav_repeat_instruction' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'pause navigation',
+      'pause directions',
+      'pause walking',
+      'ನ್ಯಾವಿಗೇಷನ್ ವಿರಾಮ',
+      'नेविगेशन पॉज़',
+    ]) ||
+    (context.currentScreen === 'navigation' && includesAny(lower, ['pause', 'ವಿರಾಮ']))
+  ) {
+    return {
+      intent: 'nav_pause',
+      responseText: localizedText(
+        currentLanguage,
+        'Pausing navigation voice instructions.',
+        'ನ್ಯಾವಿಗೇಷನ್ ಧ್ವನಿ ಸೂಚನೆಗಳನ್ನು ವಿರಾಮಗೊಳಿಸಲಾಗುತ್ತಿದೆ.',
+        'नेविगेशन वॉइस निर्देश रोके जा रहे हैं।'
+      ),
+      action: { type: 'nav_pause' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'resume navigation',
+      'resume directions',
+      'continue navigation',
+      'ನ್ಯಾವಿಗೇಷನ್ ಮುಂದುವರಿಸಿ',
+      'नेविगेशन जारी',
+    ]) ||
+    (context.currentScreen === 'navigation' &&
+      includesAny(lower, ['resume', 'continue', 'ಮುಂದುವರಿಸಿ', 'जारी']))
+  ) {
+    return {
+      intent: 'nav_resume',
+      responseText: localizedText(
+        currentLanguage,
+        'Resuming navigation voice instructions.',
+        'ನ್ಯಾವಿಗೇಷನ್ ಧ್ವನಿ ಸೂಚನೆಗಳನ್ನು ಮುಂದುವರಿಸಲಾಗುತ್ತಿದೆ.',
+        'नेविगेशन वॉइस निर्देश फिर से शुरू किए जा रहे हैं।'
+      ),
+      action: { type: 'nav_resume' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'stop navigation',
+      'cancel navigation',
+      'end navigation',
+      'ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಿ',
+      'ನ್ಯಾವಿಗೇಷನ್ ರದ್ದು',
+      'नेविगेशन बंद',
+      'नेविगेशन रोको',
+    ])
+  ) {
+    return {
+      intent: 'nav_stop',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking whether to stop active navigation.',
+        'ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಲು ದೃಢೀಕರಣ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'नेविगेशन रोकने की पुष्टि की जा रही है।'
+      ),
+      action: { type: 'nav_stop' },
+      suggestedRoute: '/navigation',
+      requiresConfirmation: true,
+    };
+  }
+
+  if (
+    includesAny(lower, ['simulate next step', 'next simulated step', 'simulate turn'])
+  ) {
+    return {
+      intent: 'nav_simulate_step',
+      responseText: localizedText(
+        currentLanguage,
+        'Advancing simulated walking route step.',
+        'ಸಿಮ್ಯುಲೇಟೆಡ್ ನಡಿಗೆ ಹಂತವನ್ನು ಮುಂದುವರಿಸಲಾಗುತ್ತಿದೆ.',
+        'सिमुलेटेड पैदल मार्ग का अगला चरण चलाया जा रहा है।'
+      ),
+      action: { type: 'nav_simulate_step' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  const navOptionMatch = lower.match(
+    /(?:select\s+option|choose\s+option|option|choose|ಆಯ್ಕೆ|विकल्प)\s*(\d+)/i
+  );
+  if (navOptionMatch) {
+    const optionIndex = Number(navOptionMatch[1]);
+    return {
+      intent: 'nav_select_option',
+      responseText: localizedText(
+        currentLanguage,
+        `Selecting destination option ${optionIndex}.`,
+        `ಗಮ್ಯಸ್ಥಾನ ಆಯ್ಕೆ ${optionIndex} ಅನ್ನು ಆಯ್ಕೆಮಾಡಲಾಗುತ್ತಿದೆ.`,
+        `गंतव्य विकल्प ${optionIndex} चुना जा रहा है।`
+      ),
+      action: { type: 'nav_select_option', optionIndex },
+      params: { optionIndex },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    !includesAny(lower, [
+      'camera',
+      'ai vision',
+      'vision',
+      'document',
+      'pdf',
+      'settings',
+      'dashboard',
+      'home',
+      'work assistant',
+      'voice assistant',
+      'ಕ್ಯಾಮೆರಾ',
+      'ಡಾಕ್ಯುಮೆಂಟ್',
+      'ಸೆಟ್ಟಿಂಗ್ಸ್',
+      'कैमरा',
+      'दस्तावेज़',
+      'सेटिंग्स',
+    ]) &&
+    includesAny(lower, [
+      'take me to',
+      'navigate to',
+      'find the nearest',
+      'find nearest',
+      'find nearby',
+      'show nearby',
+      'nearest available place',
+      'nearest place',
+      'closest place',
+      'nearest hospital',
+      'nearby hospital',
+      'nearest pharmacy',
+      'nearby pharmac',
+      'nearest atm',
+      'nearby atm',
+      'nearest bus stop',
+      'nearby bus stop',
+      'nearest railway',
+      'nearby railway',
+      'nearest college',
+      'nearest restaurant',
+      'nearby restaurant',
+      'nearest shopping',
+      'directions to',
+      'walk to',
+      'ಹತ್ತಿರದ',
+      'ಕರೆದೊಯ್ಯಿರಿ',
+      'ದಾರಿ ತೋರಿಸಿ',
+      'नजदीकी',
+      'ले चलो',
+      'रास्ता बताओ',
+      'पास का',
+    ])
+  ) {
+    const isNearestAvailableQuery = includesAny(lower, [
+      'nearest available place',
+      'closest available place',
+      'nearest place',
+      'closest place',
+      'ಅತ್ಯಂತ ಹತ್ತಿರದ ಸ್ಥಳ',
+      'सबसे नजदीकी स्थान',
+    ]);
+    const stripped = isNearestAvailableQuery
+      ? 'nearest_available'
+      : cleaned
+          .replace(
+            /^(?:please\s+)?(?:tell me|show me|take me to|navigate to|find the nearest|find nearest|find nearby|show nearby|search nearby|search nearest|directions to|walk to|go to)\s+/i,
+            ''
+          )
+          .replace(/^(?:the|my|a|an)\s+/i, '')
+          .replace(/(?:ಕರೆದೊಯ್ಯಿರಿ|ಹುಡುಕಿ|ದಾರಿ ತೋರಿಸಿ|ಲೆ ಚಲೋ|ले चलो|ढूंढो|रास्ता बताओ)$/i, '')
+          .trim();
+
+    return {
+      intent: 'nav_find_place',
+      responseText: localizedText(
+        currentLanguage,
+        stripped
+          ? `Searching nearby options for ${stripped}.`
+          : 'Please say which destination you want to find, such as nearest hospital or bus stop.',
+        stripped
+          ? `${stripped} ಗಾಗಿ ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.`
+          : 'ದಯವಿಟ್ಟು ಆಸ್ಪತ್ರೆ ಅಥವಾ ಬಸ್ ನಿಲ್ದಾಣದಂತಹ ಗಮ್ಯಸ್ಥಾನವನ್ನು ಹೇಳಿ.',
+        stripped
+          ? `${stripped} के लिए पास के स्थान खोजे जा रहे हैं।`
+          : 'कृपया बताएं कि आप कहाँ जाना चाहते हैं, जैसे नजदीकी अस्पताल या बस स्टॉप।'
+      ),
+      action: { type: 'nav_find_place', query: stripped || cleaned },
+      params: { query: stripped || cleaned },
+      suggestedRoute: '/navigation',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'open navigation',
+      'open smart navigation',
+      'open voice navigation',
+      'start smart navigation',
+      'smart navigation',
+      'voice navigation',
+      'open map',
+      'ನ್ಯಾವಿಗೇಷನ್ ತೆರೆಯಿರಿ',
+      'ಮ್ಯಾಪ್ ತೆರೆಯಿರಿ',
+      'नेविगेशन खोलो',
+      'मैप खोलो',
+    ])
+  ) {
+    return {
+      intent: 'open_navigation',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Smart Voice Navigation. Say Take me to the nearest hospital or Where am I now.',
+        'ಸ್ಮಾರ್ಟ್ ವಾಯ್ಸ್ ನ್ಯಾವಿಗೇಷನ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'स्मार्ट वॉइस नेविगेशन खोला जा रहा है।'
+      ),
+      action: { type: 'navigate', route: '/navigation' },
+      suggestedRoute: '/navigation',
+    };
+  }
+
   // 1. Contextual screen description ("What can I do here?")
   if (
     includesAny(lower, [
       'what can i do here',
-      'where am i',
       'screen help',
       'available actions',
       'what is on this screen',
@@ -786,6 +1119,78 @@ export function processVoiceCommand(
       action: { type: 'navigate', route: '/work-assistant' },
       suggestedRoute: '/work-assistant',
       params: { tab: 'tasks' },
+    };
+  }
+
+  const workFieldMatch = cleaned.match(
+    /^(?:set|enter|fill|update|add)\s+(?:the\s+|my\s+)?(recipient|email recipient|subject|email subject|purpose|email purpose|full name|name|target role|role|job title|skills|experience|education)\s+(?:to|as)\s+(.+)$/i
+  );
+  if (workFieldMatch && workFieldMatch[2].trim()) {
+    const rawKey = workFieldMatch[1].toLowerCase().trim();
+    const field =
+      rawKey.includes('recipient')
+        ? 'recipient'
+        : rawKey.includes('subject')
+          ? 'subject'
+          : rawKey.includes('purpose')
+            ? 'purpose'
+            : rawKey.includes('name')
+              ? 'fullName'
+              : rawKey.includes('role') || rawKey.includes('title')
+                ? 'targetRole'
+                : rawKey.includes('skill')
+                  ? 'skills'
+                  : rawKey.includes('experience')
+                    ? 'experience'
+                    : 'education';
+    const val = workFieldMatch[2].trim();
+    return {
+      intent: 'work_set_field',
+      responseText: localizedText(
+        currentLanguage,
+        `Updated ${field} to ${val}.`,
+        `${field} ಅನ್ನು ${val} ಎಂದು ನವೀಕರಿಸಲಾಗಿದೆ.`,
+        `${field} को ${val} पर अपडेट किया गया है।`
+      ),
+      action: { type: 'work_set_field', field, value: val },
+      params: { field, value: val },
+      suggestedRoute: '/work-assistant',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'read email draft',
+      'read my email draft',
+      'read my email',
+      'review email',
+      'read my resume',
+      'read resume',
+      'review resume',
+      'ಇಮೇಲ್ ಓದಿ',
+      'ರೆಸ್ಯೂಮ್ ಓದಿ',
+      'ईमेल ड्राफ्ट पढ़ें',
+      'रिज़्यूमे पढ़ें',
+    ])
+  ) {
+    const draftType: 'email' | 'resume' = includesAny(lower, [
+      'resume',
+      'ರೆಸ್ಯೂಮ್',
+      'रिज़्यूमे',
+    ])
+      ? 'resume'
+      : 'email';
+    return {
+      intent: 'work_read_draft',
+      responseText: localizedText(
+        currentLanguage,
+        `Reading your ${draftType} draft.`,
+        `ನಿಮ್ಮ ${draftType} ಕರಡನ್ನು ಓದಲಾಗುತ್ತಿದೆ.`,
+        `आपका ${draftType} ड्राफ्ट पढ़ा जा रहा है।`
+      ),
+      action: { type: 'work_read_draft', draftType },
+      params: { draftType },
+      suggestedRoute: '/work-assistant',
     };
   }
 

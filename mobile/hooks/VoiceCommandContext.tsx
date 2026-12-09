@@ -63,6 +63,8 @@ export function normalizePathnameToScreenId(
       return 'document-reader';
     case '/work-assistant':
       return 'work-assistant';
+    case '/navigation':
+      return 'navigation';
     case '/conversation-history':
       return 'conversation-history';
     case '/profile':

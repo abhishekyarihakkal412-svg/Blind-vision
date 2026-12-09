@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    google_maps_api_key: str = ""
     tesseract_cmd: str = "tesseract"
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
 

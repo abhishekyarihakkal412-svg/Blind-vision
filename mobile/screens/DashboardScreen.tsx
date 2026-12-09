@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import {
   DASHBOARD_FEATURES,
+  MIN_TOUCH_TARGET,
   RADIUS,
   SPACING,
   SUPPORTED_LANGUAGES,
@@ -60,6 +61,10 @@ export function DashboardScreen() {
     }
     if (feature.id === 'work-assistant') {
       router.push('/work-assistant');
+      return;
+    }
+    if (feature.id === 'smart-navigation') {
+      router.push('/navigation');
       return;
     }
     if (feature.id === 'conversation-history') {
@@ -313,8 +318,8 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   iconAction: {
-    width: 52,
-    height: 52,
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
     borderRadius: RADIUS.md,
     justifyContent: 'center',
     alignItems: 'center',

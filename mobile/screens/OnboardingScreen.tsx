@@ -11,47 +11,95 @@ import {
   LanguageSelector,
   SafetyNoticeBanner,
 } from '@/components';
+import { SupportedLanguage } from '@/types';
 
 interface OnboardingStep {
-  title: string;
-  description: string;
+  title: Record<SupportedLanguage, string>;
+  description: Record<SupportedLanguage, string>;
   icon: keyof typeof Ionicons.glyphMap;
-  highlight: string;
+  highlight: Record<SupportedLanguage, string>;
 }
 
 const ONBOARDING_STEPS: OnboardingStep[] = [
   {
-    title: 'Voice-First Digital Independence',
-    description:
-      'Control VisionMate naturally with speech and hear clear spoken feedback in English, Kannada, or Hindi.',
+    title: {
+      en: 'Voice-First Digital Independence',
+      kn: 'ಧ್ವನಿ ಆಧಾರಿತ ಡಿಜಿಟಲ್ ಸ್ವಾತಂತ್ರ್ಯ',
+      hi: 'वॉइस-आधारित डिजिटल स्वतंत्रता',
+    },
+    description: {
+      en: 'Control VisionMate naturally with speech and hear clear spoken feedback in English, Kannada, or Hindi.',
+      kn: 'ಇಂಗ್ಲಿಷ್, ಕನ್ನಡ ಅಥವಾ ಹಿಂದಿಯಲ್ಲಿ ಧ್ವನಿಯ ಮೂಲಕ VisionMate ಅನ್ನು ನಿಯಂತ್ರಿಸಿ ಮತ್ತು ಸ್ಪಷ್ಟ ಧ್ವನಿ ಉತ್ತರಗಳನ್ನು ಕೇಳಿ.',
+      hi: 'अंग्रेज़ी, कन्नड़ या हिंदी में बोलकर VisionMate को नियंत्रित करें और स्पष्ट वॉइस उत्तर सुनें।',
+    },
     icon: 'mic-circle-outline',
-    highlight: 'Choose your preferred language below to personalize voice output.',
+    highlight: {
+      en: 'Choose your preferred language below to personalize voice output.',
+      kn: 'ಧ್ವನಿ ಔಟ್‌ಪುಟ್ ಬದಲಾಯಿಸಲು ಕೆಳಗೆ ನಿಮ್ಮ ಆದ್ಯತೆಯ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.',
+      hi: 'वॉइस आउटपुट के लिए नीचे अपनी पसंदीदा भाषा चुनें।',
+    },
   },
   {
-    title: 'AI Vision With Clear Limits',
-    description:
-      'Capture photos or upload images to hear helpful descriptions of text, objects, and scenes.',
+    title: {
+      en: 'AI Vision & Smart Navigation With Clear Limits',
+      kn: 'ಸ್ಪಷ್ಟ ಸುರಕ್ಷತಾ ಮಿತಿಗಳೊಂದಿಗೆ AI ವಿಷನ್ ಮತ್ತು ನ್ಯಾವಿಗೇಷನ್',
+      hi: 'स्पष्ट सुरक्षा सीमाओं के साथ AI विज़न और स्मार्ट नेविगेशन',
+    },
+    description: {
+      en: 'Capture photos to describe text and scenes, or hear spoken GPS walking turns toward public places.',
+      kn: 'ಪಠ್ಯ ಮತ್ತು ದೃಶ್ಯಗಳನ್ನು ವಿವರಿಸಲು ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಹತ್ತಿರದ ಸ್ಥಳಗಳಿಗೆ ನಡಿಗೆಯ ದಿಕ್ಕುಗಳನ್ನು ಕೇಳಿ.',
+      hi: 'टेक्स्ट और दृश्य सुनने के लिए फोटो लें या पास के स्थानों के लिए पैदल दिशा-निर्देश सुनें।',
+    },
     icon: 'eye-outline',
-    highlight:
-      'Safety notice: VisionMate does not provide reliable obstacle detection and must never replace a white cane or mobility training.',
+    highlight: {
+      en: 'Safety notice: VisionMate never replaces a white cane, guide dog, or mobility training and cannot confirm safe road crossings.',
+      kn: 'ಸುರಕ್ಷತಾ ಸೂಚನೆ: VisionMate ಬಿಳಿ ಕೋಲು ಅಥವಾ ಮಾರ್ಗದರ್ಶಿ ನಾಯಿಗೆ ಬದಲಿಯಲ್ಲ; ರಸ್ತೆ ದಾಟುವ ಸುರಕ್ಷತೆಯನ್ನು ದೃಢೀಕರಿಸುವುದಿಲ್ಲ.',
+      hi: 'सुरक्षा सूचना: VisionMate सफेद छड़ी या गाइड डॉग का विकल्प नहीं है और सड़क पार करने की सुरक्षा की पुष्टि नहीं करता।',
+    },
   },
   {
-    title: 'Documents & Work Assistance',
-    description:
-      'Scan PDFs or printed pages with OCR, listen to summaries, draft emails, and organize tasks with your explicit confirmation.',
+    title: {
+      en: 'Documents & Work Assistance',
+      kn: 'ಡಾಕ್ಯುಮೆಂಟ್ ಮತ್ತು ವೃತ್ತಿಪರ ಕೆಲಸದ ಸಹಾಯ',
+      hi: 'दस्तावेज़ और कार्य सहायता',
+    },
+    description: {
+      en: 'Scan PDFs or printed pages with OCR, listen to summaries, draft emails, and build resumes with your explicit confirmation.',
+      kn: 'PDF ಮತ್ತು ಪುಟಗಳನ್ನು ಓದಿ, ಸಾರಾಂಶ ಕೇಳಿ, ಇಮೇಲ್ ಮತ್ತು ರೆಸ್ಯೂಮ್ ತಯಾರಿಸಿ.',
+      hi: 'PDF और प्रिंटेड पेज सुनें, सारांश प्राप्त करें, तथा अपनी पुष्टि के साथ ईमेल और रिज़्यूमे बनाएं।',
+    },
     icon: 'document-text-outline',
-    highlight:
-      'Camera and microphone permissions are requested only when you use those features.',
+    highlight: {
+      en: 'Camera, location, and microphone permissions are requested only when you use those features.',
+      kn: 'ಕ್ಯಾಮೆರಾ, ಸ್ಥಳ ಮತ್ತು ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿಗಳನ್ನು ನೀವು ಆ ವೈಶಿಷ್ಟ್ಯಗಳನ್ನು ಬಳಸುವಾಗ ಮಾತ್ರ ಕೇಳಲಾಗುತ್ತದೆ.',
+      hi: 'कैमरा, लोकेशन और माइक्रोफ़ोन की अनुमति केवल तभी मांगी जाती है जब आप उन सुविधाओं का उपयोग करते हैं।',
+    },
   },
   {
-    title: 'Built for Privacy & Comfort',
-    description:
-      'Customize font size, high-contrast colors, speech speed, and theme anytime. You stay in control of your data.',
+    title: {
+      en: 'Built for Privacy & Comfort',
+      kn: 'ಗೌಪ್ಯತೆ ಮತ್ತು ಸೌಕರ್ಯಕ್ಕಾಗಿ ನಿರ್ಮಿಸಲಾಗಿದೆ',
+      hi: 'गोपनीयता और आराम के लिए निर्मित',
+    },
+    description: {
+      en: 'Customize font size, high-contrast colors, speech speed, and theme anytime. You stay in control of your data.',
+      kn: 'ಫಾಂಟ್ ಗಾತ್ರ, ಹೈ ಕಾಂಟ್ರಾಸ್ಟ್, ಧ್ವನಿ ವೇಗ ಮತ್ತು ಥೀಮ್ ಅನ್ನು ಯಾವಾಗ ಬೇಕಾದರೂ ಬದಲಾಯಿಸಿ.',
+      hi: 'फ़ॉन्ट आकार, हाई-कंट्रास्ट, बोलने की गति और थीम कभी भी बदलें। आपका डेटा आपके नियंत्रण में रहता है।',
+    },
     icon: 'shield-checkmark-outline',
-    highlight:
-      'VisionMate never sends emails or submits important forms automatically.',
+    highlight: {
+      en: 'VisionMate never sends emails or starts navigation without your explicit confirmation.',
+      kn: 'ನಿಮ್ಮ ಸ್ಪಷ್ಟ ದೃಢೀಕರಣವಿಲ್ಲದೆ VisionMate ಇಮೇಲ್ ಕಳುಹಿಸುವುದಿಲ್ಲ ಅಥವಾ ನ್ಯಾವಿಗೇಷನ್ ಪ್ರಾರಂಭಿಸುವುದಿಲ್ಲ.',
+      hi: 'VisionMate आपकी स्पष्ट पुष्टि के बिना कभी भी ईमेल नहीं भेजता या नेविगेशन शुरू नहीं करता।',
+    },
   },
 ];
+
+function obText(language: SupportedLanguage, en: string, kn: string, hi: string): string {
+  if (language === 'kn') return kn;
+  if (language === 'hi') return hi;
+  return en;
+}
 
 /**
  * Accessible step-by-step onboarding experience with spoken readout support
@@ -64,6 +112,7 @@ export function OnboardingScreen() {
   const { registerScreenActions } = useVoiceCommands();
   const [stepIndex, setStepIndex] = useState(0);
 
+  const lang = settings.language;
   const currentStep = ONBOARDING_STEPS[stepIndex];
   const isLastStep = stepIndex === ONBOARDING_STEPS.length - 1;
 
@@ -81,7 +130,13 @@ export function OnboardingScreen() {
     const nextIndex = stepIndex + 1;
     setStepIndex(nextIndex);
     const next = ONBOARDING_STEPS[nextIndex];
-    announce(`Step ${nextIndex + 1} of ${ONBOARDING_STEPS.length}: ${next.title}. ${next.description}`);
+    const stepPrefix = obText(
+      lang,
+      `Step ${nextIndex + 1} of ${ONBOARDING_STEPS.length}:`,
+      `ಹಂತ ${nextIndex + 1} / ${ONBOARDING_STEPS.length}:`,
+      `चरण ${nextIndex + 1} / ${ONBOARDING_STEPS.length}:`
+    );
+    announce(`${stepPrefix} ${next.title[lang]}. ${next.description[lang]}`);
   };
 
   const handleBack = () => {
@@ -89,10 +144,17 @@ export function OnboardingScreen() {
     const prevIndex = stepIndex - 1;
     setStepIndex(prevIndex);
     const prev = ONBOARDING_STEPS[prevIndex];
-    announce(`Step ${prevIndex + 1} of ${ONBOARDING_STEPS.length}: ${prev.title}`);
+    const stepPrefix = obText(
+      lang,
+      `Step ${prevIndex + 1} of ${ONBOARDING_STEPS.length}:`,
+      `ಹಂತ ${prevIndex + 1} / ${ONBOARDING_STEPS.length}:`,
+      `चरण ${prevIndex + 1} / ${ONBOARDING_STEPS.length}:`
+    );
+    announce(`${stepPrefix} ${prev.title[lang]}`);
   };
 
   const onboardingRef = useRef({
+    lang,
     stepIndex,
     isLastStep,
     currentStep,
@@ -101,6 +163,7 @@ export function OnboardingScreen() {
     handleFinish,
   });
   onboardingRef.current = {
+    lang,
     stepIndex,
     isLastStep,
     currentStep,
@@ -112,15 +175,27 @@ export function OnboardingScreen() {
   useEffect(() => {
     const first = ONBOARDING_STEPS[0];
     announce(
-      `Welcome to VisionMate Onboarding. Step 1 of ${ONBOARDING_STEPS.length}: ${first.title}. ${first.description}. ${first.highlight} You can also use Voice commands below to say Next or Skip.`
+      obText(
+        lang,
+        `Welcome to VisionMate Onboarding. Step 1 of ${ONBOARDING_STEPS.length}: ${first.title.en}. ${first.description.en}. ${first.highlight.en} You can also use Voice commands below to say Next or Skip.`,
+        `VisionMate ಪರಿಚಯಕ್ಕೆ ಸ್ವಾಗತ. ಹಂತ 1 / ${ONBOARDING_STEPS.length}: ${first.title.kn}. ${first.description.kn} ಮುಂದೆ ಹೋಗಲು Next ಅಥವಾ Skip ಎಂದು ಹೇಳಿ.`,
+        `VisionMate परिचय में आपका स्वागत है। चरण 1 / ${ONBOARDING_STEPS.length}: ${first.title.hi}. ${first.description.hi} आगे बढ़ने के लिए अगला या छोड़ें बोलें।`
+      )
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     return registerScreenActions('onboarding', {
-      describeScreen: () =>
-        `Step ${onboardingRef.current.stepIndex + 1} of ${ONBOARDING_STEPS.length}: ${onboardingRef.current.currentStep.title}. Say Next, Previous, Skip, or Open settings.`,
+      describeScreen: () => {
+        const l = onboardingRef.current.lang;
+        return obText(
+          l,
+          `Step ${onboardingRef.current.stepIndex + 1} of ${ONBOARDING_STEPS.length}: ${onboardingRef.current.currentStep.title.en}. Say Next, Previous, Skip, or Open settings.`,
+          `ಹಂತ ${onboardingRef.current.stepIndex + 1} / ${ONBOARDING_STEPS.length}: ${onboardingRef.current.currentStep.title.kn}. ಮುಂದೆ, ಹಿಂದಿನ, ಅಥವಾ ಸ್ಕಿಪ್ ಎಂದು ಹೇಳಿ.`,
+          `चरण ${onboardingRef.current.stepIndex + 1} / ${ONBOARDING_STEPS.length}: ${onboardingRef.current.currentStep.title.hi}. अगला, पिछला, या छोड़ें बोलें।`
+        );
+      },
       onboardingNext: async () => {
         await onboardingRef.current.handleNext();
         return {
@@ -135,7 +210,12 @@ export function OnboardingScreen() {
         if (onboardingRef.current.stepIndex === 0) {
           return {
             success: false,
-            spokenMessage: 'You are already on the first onboarding step.',
+            spokenMessage: obText(
+              onboardingRef.current.lang,
+              'You are already on the first onboarding step.',
+              'ನೀವು ಈಗಾಗಲೇ ಮೊದಲ ಹಂತದಲ್ಲಿದ್ದೀರಿ.',
+              'आप पहले से ही पहले चरण पर हैं।'
+            ),
           };
         }
         onboardingRef.current.handleBack();
@@ -156,20 +236,26 @@ export function OnboardingScreen() {
   }, [registerScreenActions]);
 
   const handleReadAloud = () => {
-    announce(`${currentStep.title}. ${currentStep.description}. ${currentStep.highlight}`, {
-      speak: true,
-    });
+    announce(
+      `${currentStep.title[lang]}. ${currentStep.description[lang]}. ${currentStep.highlight[lang]}`,
+      { speak: true }
+    );
   };
 
   return (
     <AccessibleScreen title="Onboarding" contentStyle={styles.container}>
       <View style={styles.topBar}>
         <AccessibleText variant="label" tone="accent">
-          Step {stepIndex + 1} of {ONBOARDING_STEPS.length}
+          {obText(
+            lang,
+            `Step ${stepIndex + 1} of ${ONBOARDING_STEPS.length}`,
+            `ಹಂತ ${stepIndex + 1} / ${ONBOARDING_STEPS.length}`,
+            `चरण ${stepIndex + 1} / ${ONBOARDING_STEPS.length}`
+          )}
         </AccessibleText>
 
         <AccessibleButton
-          label="Skip"
+          label={obText(lang, 'Skip', 'ಸ್ಕಿಪ್', 'छोड़ें')}
           variant="ghost"
           fullWidth={false}
           onPress={handleFinish}
@@ -190,7 +276,7 @@ export function OnboardingScreen() {
       >
         {ONBOARDING_STEPS.map((step, index) => (
           <View
-            key={step.title}
+            key={step.title.en}
             style={[
               styles.progressSegment,
               {
@@ -227,7 +313,7 @@ export function OnboardingScreen() {
         </View>
 
         <AccessibleText variant="title" accessibilityRole="header" center style={styles.title}>
-          {currentStep.title}
+          {currentStep.title[lang]}
         </AccessibleText>
 
         <AccessibleText
@@ -236,11 +322,16 @@ export function OnboardingScreen() {
           center
           style={styles.description}
         >
-          {currentStep.description}
+          {currentStep.description[lang]}
         </AccessibleText>
 
         <AccessibleButton
-          label="Read This Screen Aloud"
+          label={obText(
+            lang,
+            'Read This Screen Aloud',
+            'ಈ ಪರದೆಯನ್ನು ಗಟ್ಟಿಯಾಗಿ ಓದಿ',
+            'इस स्क्रीन को जोर से पढ़ें'
+          )}
           variant="outline"
           icon="volume-high-outline"
           onPress={handleReadAloud}
@@ -251,16 +342,29 @@ export function OnboardingScreen() {
       {stepIndex === 0 ? (
         <LanguageSelector
           selectedLanguage={settings.language}
-          onSelect={(lang) => {
-            updateSettings({ language: lang });
-            const info = SUPPORTED_LANGUAGES[lang];
-            announce(info.sampleVoicePhrase, { speak: true, interrupt: true });
+          onSelect={(chosen) => {
+            updateSettings({ language: chosen });
+            const info = SUPPORTED_LANGUAGES[chosen];
+            const firstStep = ONBOARDING_STEPS[0];
+            announce(
+              `${info.sampleVoicePhrase} ${firstStep.title[chosen]}.`,
+              { speak: true, interrupt: true }
+            );
           }}
         />
       ) : (
         <SafetyNoticeBanner
-          title={stepIndex === 1 ? 'Important Mobility Disclaimer' : 'Good to Know'}
-          message={currentStep.highlight}
+          title={
+            stepIndex === 1
+              ? obText(
+                  lang,
+                  'Important Mobility Disclaimer',
+                  'ಪ್ರಮುಖ ಸುರಕ್ಷತಾ ಸೂಚನೆ',
+                  'महत्वपूर्ण सुरक्षा सूचना'
+                )
+              : obText(lang, 'Good to Know', 'ತಿಳಿದಿರಬೇಕಾದ ಮಾಹಿತಿ', 'जानना ज़रूरी है')
+          }
+          message={currentStep.highlight[lang]}
           tone={stepIndex === 1 ? 'warning' : 'info'}
         />
       )}
@@ -268,14 +372,18 @@ export function OnboardingScreen() {
       <View style={styles.actions}>
         {stepIndex > 0 && (
           <AccessibleButton
-            label="Previous"
+            label={obText(lang, 'Previous', 'ಹಿಂದಿನದು', 'पिछला')}
             variant="secondary"
             icon="arrow-back"
             onPress={handleBack}
           />
         )}
         <AccessibleButton
-          label={isLastStep ? 'Get Started' : 'Next Step'}
+          label={
+            isLastStep
+              ? obText(lang, 'Get Started', 'ಪ್ರಾರಂಭಿಸಿ', 'शुरू करें')
+              : obText(lang, 'Next Step', 'ಮುಂದಿನ ಹಂತ', 'अगला चरण')
+          }
           variant="primary"
           icon={isLastStep ? 'checkmark-circle-outline' : 'arrow-forward'}
           iconPosition="right"

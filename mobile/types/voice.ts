@@ -29,6 +29,7 @@ export type VoiceRouteTarget =
   | '/voice-assistant'
   | '/accessibility-settings'
   | '/vision'
+  | '/navigation'
   | '/document-reader'
   | '/work-assistant'
   | '/conversation-history'
@@ -42,6 +43,7 @@ export type ScreenId =
   | 'voice-assistant'
   | 'accessibility-settings'
   | 'vision'
+  | 'navigation'
   | 'document-reader'
   | 'work-assistant'
   | 'conversation-history'
@@ -94,6 +96,8 @@ export type VoiceIntentType =
   | 'work_send_email'
   | 'work_show_tasks'
   | 'work_create_task'
+  | 'work_set_field'
+  | 'work_read_draft'
   | 'open_history'
   | 'open_profile'
   | 'create_task'
@@ -108,6 +112,17 @@ export type VoiceIntentType =
   | 'explain_current_screen'
   | 'confirm_action'
   | 'cancel_action'
+  | 'open_navigation'
+  | 'nav_find_place'
+  | 'nav_repeat_nearby'
+  | 'nav_select_option'
+  | 'nav_repeat_instruction'
+  | 'nav_pause'
+  | 'nav_resume'
+  | 'nav_stop'
+  | 'nav_where_am_i'
+  | 'nav_how_far'
+  | 'nav_simulate_step'
   | 'logout'
   | 'tell_time_date'
   | 'help'
@@ -121,6 +136,16 @@ export type VoiceAction =
   | { type: 'onboarding_prev' }
   | { type: 'onboarding_skip' }
   | { type: 'auth_guest_demo' }
+  | { type: 'nav_find_place'; query: string }
+  | { type: 'nav_repeat_nearby' }
+  | { type: 'nav_select_option'; optionIndex: number }
+  | { type: 'nav_repeat_instruction' }
+  | { type: 'nav_pause' }
+  | { type: 'nav_resume' }
+  | { type: 'nav_stop' }
+  | { type: 'nav_where_am_i' }
+  | { type: 'nav_how_far' }
+  | { type: 'nav_simulate_step' }
   | { type: 'set_language'; language: SupportedLanguage }
   | { type: 'set_theme_mode'; themeMode: ThemeMode }
   | { type: 'set_high_contrast'; enabled: boolean }
@@ -156,6 +181,8 @@ export type VoiceAction =
   | { type: 'work_draft_email' }
   | { type: 'work_send_email' }
   | { type: 'work_show_tasks' }
+  | { type: 'work_set_field'; field: string; value: string }
+  | { type: 'work_read_draft'; draftType?: 'email' | 'resume' }
   | { type: 'explain_current_screen' }
   | { type: 'confirm_action' }
   | { type: 'cancel_action' }
@@ -241,7 +268,23 @@ export interface ScreenActionHandlers {
   createResume?: () => Promise<ActionExecutionOutcome>;
   draftEmail?: () => Promise<ActionExecutionOutcome>;
   sendEmail?: () => Promise<ActionExecutionOutcome>;
+  setWorkField?: (field: string, value: string) => Promise<ActionExecutionOutcome>;
+  readWorkDraft?: (draftType?: 'email' | 'resume') => Promise<ActionExecutionOutcome>;
   hasEmailDraft?: () => boolean;
+  navFindPlace?: (query?: string) => Promise<ActionExecutionOutcome>;
+  navRepeatNearby?: () => Promise<ActionExecutionOutcome>;
+  navSelectOption?: (optionIndex: number) => Promise<ActionExecutionOutcome>;
+  navConfirmStart?: () => Promise<ActionExecutionOutcome>;
+  navCancelStart?: () => Promise<ActionExecutionOutcome>;
+  navHasPendingStart?: () => boolean;
+  navRepeatInstruction?: () => Promise<ActionExecutionOutcome>;
+  navPause?: () => Promise<ActionExecutionOutcome>;
+  navResume?: () => Promise<ActionExecutionOutcome>;
+  navStop?: () => Promise<ActionExecutionOutcome>;
+  navHasActiveRoute?: () => boolean;
+  navWhereAmI?: () => Promise<ActionExecutionOutcome>;
+  navHowFar?: () => Promise<ActionExecutionOutcome>;
+  navSimulateStep?: () => Promise<ActionExecutionOutcome>;
   logout?: () => Promise<ActionExecutionOutcome>;
 }
 

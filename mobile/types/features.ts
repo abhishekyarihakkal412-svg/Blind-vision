@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 export type FeatureId =
   | 'voice-assistant'
   | 'ai-vision'
+  | 'smart-navigation'
   | 'document-reader'
   | 'work-assistant'
   | 'conversation-history';

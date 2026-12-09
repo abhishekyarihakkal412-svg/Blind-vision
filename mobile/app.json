@@ -66,6 +66,12 @@
           "cameraPermission": "VisionMate uses your camera only when you take a photo for AI Vision."
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "VisionMate uses your current location only while Smart Voice Navigation is active to find nearby places and give spoken walking directions."
+        }
+      ],
       "expo-font",
       "expo-asset"
     ]

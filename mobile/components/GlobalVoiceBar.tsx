@@ -128,7 +128,8 @@ export function GlobalVoiceBar() {
       {/* Confirmation Bar for sensitive voice commands */}
       {pendingConfirmation && (
         <View
-          accessibilityLiveRegion="polite"
+          accessibilityLiveRegion="assertive"
+          accessibilityRole="alert"
           style={[
             styles.confirmCard,
             {
@@ -275,7 +276,13 @@ export function GlobalVoiceBar() {
         <Pressable
           onPress={describeCurrentScreen}
           accessibilityRole="button"
-          accessibilityLabel="What can I do here"
+          accessibilityLabel={
+            lang === 'kn'
+              ? 'ಈ ಪರದೆಯಲ್ಲಿ ನಾನು ಏನು ಮಾಡಬಹುದು'
+              : lang === 'hi'
+                ? 'इस स्क्रीन पर मैं क्या कर सकता हूँ'
+                : 'What can I do here'
+          }
           accessibilityHint="Speaks available voice commands for the current screen."
           style={[
             styles.iconBtn,
@@ -296,7 +303,14 @@ export function GlobalVoiceBar() {
         <Pressable
           onPress={() => setShowTextInput((prev) => !prev)}
           accessibilityRole="button"
-          accessibilityLabel="Toggle typed voice command"
+          accessibilityState={{ expanded: showTextInput }}
+          accessibilityLabel={
+            lang === 'kn'
+              ? 'ಟೈಪ್ ಮಾಡಿದ ಧ್ವನಿ ಆಜ್ಞೆ ತೋರಿಸಿ ಅಥವಾ ಮರೆಮಾಡಿ'
+              : lang === 'hi'
+                ? 'टाइप करने वाला कमांड बॉक्स दिखाएं या छिपाएं'
+                : 'Toggle typed voice command'
+          }
           style={[
             styles.iconBtn,
             {
@@ -370,7 +384,7 @@ const styles = StyleSheet.create({
   },
   confirmBtn: {
     flex: 1,
-    minHeight: 40,
+    minHeight: MIN_TOUCH_TARGET,
     borderRadius: RADIUS.sm,
     flexDirection: 'row',
     alignItems: 'center',

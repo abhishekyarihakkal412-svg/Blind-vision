@@ -6,3 +6,4 @@ export * from './vision';
 export * from './document';
 export * from './work';
 export * from './history';
+export * from './navigation';

@@ -168,10 +168,6 @@ export function AccessibilityProvider({
       const trimmed = message.trim();
       if (!trimmed) return;
 
-      if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
-        AccessibilityInfo.announceForAccessibility(trimmed);
-      }
-
       const shouldSpeak = options.speak ?? settings.voiceFeedbackEnabled;
       if (shouldSpeak) {
         speakText(trimmed, {
@@ -180,6 +176,8 @@ export function AccessibilityProvider({
           volume: settings.speechVolume ?? 1,
           interrupt: options.interrupt ?? true,
         });
+      } else if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
+        AccessibilityInfo.announceForAccessibility(trimmed);
       }
     },
     [

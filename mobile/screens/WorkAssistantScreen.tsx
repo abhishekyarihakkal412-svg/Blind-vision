@@ -247,6 +247,107 @@ export function WorkAssistantScreen() {
           spokenMessage: 'Opening your email app with your reviewed draft.',
         };
       },
+      setWorkField: async (field: string, value: string) => {
+        const cleanedVal = value.trim();
+        if (!cleanedVal) {
+          return {
+            success: false,
+            spokenMessage: 'Please say the value you want to enter.',
+            errorCode: 'action_failed',
+          };
+        }
+        switch (field) {
+          case 'recipient':
+            setActiveTab('email');
+            setRecipient(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: `Email recipient set to ${cleanedVal}. Say Set subject to, or Draft an email.`,
+            };
+          case 'subject':
+            setActiveTab('email');
+            setSubject(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: `Email subject set to ${cleanedVal}. Say Set purpose to, or Draft an email.`,
+            };
+          case 'purpose':
+            setActiveTab('email');
+            setPurpose(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: `Email purpose updated. Say Draft an email to generate it now.`,
+            };
+          case 'fullName':
+            setActiveTab('resume');
+            setFullName(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: `Resume full name set to ${cleanedVal}.`,
+            };
+          case 'targetRole':
+            setActiveTab('resume');
+            setTargetRole(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: `Resume target role set to ${cleanedVal}.`,
+            };
+          case 'skills':
+            setActiveTab('resume');
+            setSkills(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: `Resume skills updated to ${cleanedVal}.`,
+            };
+          case 'experience':
+            setActiveTab('resume');
+            setExperience(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: 'Resume experience updated.',
+            };
+          default:
+            setActiveTab('resume');
+            setEducation(cleanedVal);
+            return {
+              success: true,
+              spokenMessage: 'Resume education updated.',
+            };
+        }
+      },
+      readWorkDraft: async (draftType?: 'email' | 'resume') => {
+        const w = workRef.current;
+        const targetType =
+          draftType ?? (w.activeTab === 'resume' ? 'resume' : 'email');
+        if (targetType === 'resume') {
+          setActiveTab('resume');
+          if (!w.resumeDraft) {
+            return {
+              success: false,
+              spokenMessage:
+                'No resume draft generated yet. Dictate your name, target role, and skills, or tap Build Resume.',
+              errorCode: 'action_failed',
+            };
+          }
+          return {
+            success: true,
+            spokenMessage: `Resume draft: ${w.resumeDraft.formattedText}`,
+          };
+        }
+        setActiveTab('email');
+        if (!w.emailDraft) {
+          return {
+            success: false,
+            spokenMessage:
+              'No email draft generated yet. Dictate recipient, subject, or purpose first, then say Draft an email.',
+            errorCode: 'missing_email_draft',
+          };
+        }
+        return {
+          success: true,
+          spokenMessage: `Email to ${w.emailDraft.recipient || 'unspecified recipient'}. Subject: ${w.emailDraft.subject}. ${w.emailDraft.body}`,
+        };
+      },
     });
   }, [registerScreenActions]);
 

@@ -25,6 +25,7 @@ ALLOWED_ROUTES = frozenset(
         "/conversation-history",
         "/profile",
         "/accessibility-settings",
+        "/navigation",
     }
 )
 
@@ -34,6 +35,17 @@ INTENT_REGISTRY: Dict[str, IntentSpec] = {
     "go_back": IntentSpec(None, "go_back"),
     "open_voice_assistant": IntentSpec("/voice-assistant", "navigate"),
     "open_vision": IntentSpec("/vision", "vision_start_camera"),
+    "open_navigation": IntentSpec("/navigation", "navigate"),
+    "nav_find_place": IntentSpec("/navigation", "nav_find_place"),
+    "nav_repeat_nearby": IntentSpec("/navigation", "nav_repeat_nearby"),
+    "nav_repeat_instruction": IntentSpec("/navigation", "nav_repeat_instruction"),
+    "nav_pause": IntentSpec("/navigation", "nav_pause"),
+    "nav_resume": IntentSpec("/navigation", "nav_resume"),
+    "nav_stop": IntentSpec("/navigation", "nav_stop", requires_confirmation=True),
+    "nav_where_am_i": IntentSpec("/navigation", "nav_where_am_i"),
+    "nav_how_far": IntentSpec("/navigation", "nav_how_far"),
+    "nav_select_option": IntentSpec("/navigation", "nav_select_option"),
+    "nav_simulate_step": IntentSpec("/navigation", "nav_simulate_step"),
     "vision_start_camera": IntentSpec("/vision", "vision_start_camera"),
     "vision_capture": IntentSpec("/vision", "vision_capture"),
     "vision_flip_camera": IntentSpec("/vision", "vision_flip_camera"),
@@ -159,7 +171,7 @@ def classify_voice_command(
             )
 
     # Contextual screen guidance
-    if _contains_any(lower, ("what can i do here", "where am i", "screen help", "available actions", "ಈ ಪರದೆಯಲ್ಲಿ ಏನು", "ಇಲ್ಲಿ ಏನು ಮಾಡಬಹುದು", "इस स्क्रीन पर", "यहाँ क्या कर सकता")):
+    if _contains_any(lower, ("what can i do here", "screen help", "available actions", "ಈ ಪರದೆಯಲ್ಲಿ ಏನು", "ಇಲ್ಲಿ ಏನು ಮಾಡಬಹುದು", "इस स्क्रीन पर", "यहाँ क्या कर सकता")):
         return _build_registered_response(
             "explain_current_screen",
             _localize(language, "Checking actions on this screen.", "ಈ ಪರದೆಯ ಕ್ರಿಯೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.", "इस स्क्रीन की क्रियाएँ बताई जा रही हैं।"),
@@ -196,6 +208,89 @@ def classify_voice_command(
         return _build_registered_response(
             "open_voice_assistant",
             _localize(language, "Opening Voice Assistant.", "ಧ್ವನಿ ಸಹಾಯಕವನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.", "वॉइस असिस्टेंट खोल रहे हैं।"),
+        )
+
+    # Smart Voice Navigation commands
+    if _contains_any(lower, ("where am i", "current location", "my location", "ನಾನು ಎಲ್ಲಿದ್ದೇನೆ", "मैं कहाँ हूँ")):
+        return _build_registered_response(
+            "nav_where_am_i",
+            _localize(language, "Checking your current location.", "ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಸ್ಥಳವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.", "आपका वर्तमान स्थान जाँचा जा रहा है।"),
+        )
+
+    if _contains_any(lower, ("how far is my destination", "how far", "remaining distance", "distance left", "ಎಷ್ಟು ದೂರ", "कितनी दूर")):
+        return _build_registered_response(
+            "nav_how_far",
+            _localize(language, "Checking remaining walking distance.", "ಉಳಿದ ದೂರವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.", "शेष पैदल दूरी जाँची जा रही है।"),
+        )
+
+    if _contains_any(lower, ("repeat the last direction", "repeat last direction", "repeat direction", "repeat instruction", "ಹಿಂದಿನ ದಿಕ್ಕನ್ನು ಮತ್ತೆ ಹೇಳಿ", "पिछला निर्देश दोहराएं")):
+        return _build_registered_response(
+            "nav_repeat_instruction",
+            _localize(language, "Repeating the last direction.", "ಕೊನೆಯ ದಿಕ್ಕಿನ ಸೂಚನೆಯನ್ನು ಮತ್ತೆ ಹೇಳಲಾಗುತ್ತಿದೆ.", "पिछला दिशा निर्देश दोहराया जा रहा है।"),
+        )
+
+    if _contains_any(lower, ("stop navigation", "end navigation", "cancel navigation", "ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಿ", "नेविगेशन बंद करो")):
+        return _build_registered_response(
+            "nav_stop",
+            _localize(language, "Are you sure you want to stop navigation?", "ನೀವು ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಲು ಖಚಿತವಾಗಿದ್ದೀರಾ?", "क्या आप वाकई नेविगेशन रोकना चाहते हैं?"),
+        )
+
+    if _contains_any(lower, ("pause navigation", "pause instructions", "ನ್ಯಾವಿಗೇಷನ್ ವಿರಾಮ", "नेविगेशन रोकें")):
+        return _build_registered_response(
+            "nav_pause",
+            _localize(language, "Pausing spoken navigation instructions.", "ಧ್ವನಿ ನ್ಯಾವಿಗೇಷನ್ ಸೂಚನೆಗಳನ್ನು ವಿರಾಮಗೊಳಿಸಲಾಗುತ್ತಿದೆ.", "नेविगेशन निर्देश रोके जा रहे हैं।"),
+        )
+
+    if _contains_any(lower, ("resume navigation", "resume instructions", "ನ್ಯಾವಿಗೇಷನ್ ಮುಂದುವರಿಸಿ", "नेविगेशन जारी रखें")):
+        return _build_registered_response(
+            "nav_resume",
+            _localize(language, "Resuming spoken navigation instructions.", "ನ್ಯಾವಿಗೇಷನ್ ಸೂಚನೆಗಳನ್ನು ಮುಂದುವರಿಸಲಾಗುತ್ತಿದೆ.", "नेविगेशन निर्देश फिर से शुरू किए जा रहे हैं।"),
+        )
+
+    if _contains_any(lower, ("repeat nearby places", "repeat nearby results", "repeat nearby", "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಮತ್ತೆ ಹೇಳಿ", "पास के स्थान दोहराएं")):
+        return _build_registered_response(
+            "nav_repeat_nearby",
+            _localize(language, "Repeating nearby places.", "ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಮತ್ತೆ ಹೇಳಲಾಗುತ್ತಿದೆ.", "पास के स्थान दोहराए जा रहे हैं।"),
+        )
+
+    if _contains_any(lower, ("nearest available place", "nearest place", "closest place", "closest available place", "ಅತ್ಯಂತ ಹತ್ತಿರದ ಸ್ಥಳ", "सबसे नजदीकी स्थान")):
+        return _build_registered_response(
+            "nav_find_place",
+            _localize(language, "Checking the nearest available place around you.", "ನಿಮ್ಮ ಸುತ್ತಮುತ್ತಲಿನ ಅತ್ಯಂತ ಹತ್ತಿರದ ಸ್ಥಳವನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.", "आपके आसपास सबसे नजदीकी स्थान खोजा जा रहा है।"),
+            params={"query": "nearest_available"},
+        )
+
+    nav_place_match = re.match(
+        r"^(?:take\s+me\s+to|navigate\s+to|find(?:\s+the)?\s+nearest|find\s+nearby|show\s+nearby|search(?:\s+for)?\s+(?:nearest|nearby)|nearby|directions\s+to)\s+(.+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if (
+        nav_place_match
+        and nav_place_match.group(1).strip()
+        and not _contains_any(lower, ("camera", "ai vision", "vision", "document", "pdf", "settings", "dashboard", "home"))
+    ):
+        target = nav_place_match.group(1).strip()
+        return _build_registered_response(
+            "nav_find_place",
+            _localize(language, f"Searching nearby destinations for {target}.", f"{target} ಗಾಗಿ ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.", f"{target} के लिए नजदीकी स्थान खोजे जा रहे हैं।"),
+            params={"query": target},
+        )
+
+    if (
+        not _contains_any(lower, ("camera", "ai vision", "vision", "document", "pdf", "settings", "dashboard", "home", "ಕ್ಯಾಮೆರಾ", "ಡಾಕ್ಯುಮೆಂಟ್", "ಸೆಟ್ಟಿಂಗ್ಸ್", "कैमरा", "दस्तावेज़", "सेटिंग्स"))
+        and _contains_any(lower, ("ಹತ್ತಿರದ", "ಕರೆದೊಯ್ಯಿರಿ", "ದಾರಿ ತೋರಿಸಿ", "ಆಸ್ಪತ್ರೆ", "ಬಸ್ ನಿಲ್ದಾಣ", "नजदीकी", "ले चलो", "रास्ता बताओ", "अस्पताल", "बस स्टॉप"))
+    ):
+        return _build_registered_response(
+            "nav_find_place",
+            _localize(language, f"Searching nearby destinations for {cleaned}.", f"{cleaned} ಗಾಗಿ ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.", f"{cleaned} के लिए नजदीकी स्थान खोजे जा रहे हैं।"),
+            params={"query": cleaned},
+        )
+
+    if _contains_any(lower, ("smart navigation", "voice navigation", "open navigation", "open map", "walking navigation", "ನ್ಯಾವಿಗೇಷನ್", "नेविगेशन", "नक्शा")):
+        return _build_registered_response(
+            "open_navigation",
+            _localize(language, "Opening Smart Voice Navigation.", "ಸ್ಮಾರ್ಟ್ ವಾಯ್ಸ್ ನ್ಯಾವಿಗೇಷನ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.", "स्मार्ट वॉइस नेविगेशन खोल रहे हैं।"),
         )
 
     # AI Vision commands

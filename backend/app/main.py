@@ -9,6 +9,7 @@ from app.api import (
     assistant_router,
     auth_router,
     document_router,
+    navigation_router,
     preferences_router,
     vision_router,
     work_router,
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(document_router)
     app.include_router(work_router)
     app.include_router(preferences_router)
+    app.include_router(navigation_router)
 
     @app.get("/health", tags=["Health"])
     async def health_check() -> dict:

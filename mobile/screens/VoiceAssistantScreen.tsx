@@ -124,6 +124,8 @@ export function VoiceAssistantScreen() {
         >
           {pendingConfirmation && (
             <View
+              accessibilityLiveRegion="assertive"
+              accessibilityRole="alert"
               style={{
                 width: '100%',
                 marginBottom: SPACING.sm,

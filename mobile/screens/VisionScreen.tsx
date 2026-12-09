@@ -160,10 +160,10 @@ export function VisionScreen() {
         success: true,
         spokenMessage:
           modeOverride === 'read-text'
-            ? 'Read text mode is active and camera is open. Aim at printed text and say Capture photo.'
+            ? 'Read text mode is active and camera is open. Hold steady about 1 foot from printed text and say Capture photo.'
             : modeOverride === 'identify-object'
-              ? 'Identify item mode is active and camera is open. Aim at the object and say Capture photo.'
-              : 'Camera is open. Aim toward your subject and say Capture photo.',
+              ? 'Identify item mode is active and camera is open. Hold steady at chest height about 1 to 2 feet away and say Capture photo.'
+              : 'Camera is open. Hold steady at chest height and say Capture photo.',
       };
     };
 
@@ -188,10 +188,10 @@ export function VisionScreen() {
           success: true,
           spokenMessage:
             lang === 'kn'
-              ? 'AI ವಿಷನ್ ಸಿದ್ಧವಾಗಿದೆ. ಫೋಟೋ ತೆಗೆಯಲು "ಫೋಟೋ ತೆಗೆಯಿರಿ" ಎಂದು ಹೇಳಿ.'
+              ? 'AI ವಿಷನ್ ಕ್ಯಾಮೆರಾ ಸಿದ್ಧವಾಗಿದೆ. ಫೋನ್ ಅನ್ನು ಎದೆಯ ಮಟ್ಟದಲ್ಲಿ 1 ರಿಂದ 2 ಅಡಿ ದೂರದಲ್ಲಿ ಸ್ಥಿರವಾಗಿ ಹಿಡಿದು, "ಫೋಟೋ ತೆಗೆಯಿರಿ" ಎಂದು ಹೇಳಿ.'
               : lang === 'hi'
-                ? 'AI विज़न तैयार है। फोटो लेने के लिए "फोटो लो" बोलें।'
-                : 'AI Vision camera is open. Aim and say Capture photo when ready.',
+                ? 'AI विज़न कैमरा तैयार है। फ़ोन को सीने के स्तर पर लगभग 1 से 2 फीट दूरी पर स्थिर रखें, और तैयार होने पर "फोटो लो" बोलें।'
+                : 'AI Vision camera is open. Hold the phone steady at chest height about 1 to 2 feet away from printed text or objects, then say Capture photo when ready.',
         };
       },
       capturePhoto: async () => captureAndDescribe(),

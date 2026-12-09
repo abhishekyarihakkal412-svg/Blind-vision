@@ -27,6 +27,7 @@ export const ALLOWED_VOICE_ROUTES: readonly VoiceRouteTarget[] = [
   '/vision',
   '/document-reader',
   '/work-assistant',
+  '/navigation',
   '/conversation-history',
   '/profile',
 ];
@@ -41,6 +42,7 @@ export const SCREEN_TO_ROUTE: Record<ScreenId, VoiceRouteTarget> = {
   vision: '/vision',
   'document-reader': '/document-reader',
   'work-assistant': '/work-assistant',
+  navigation: '/navigation',
   'conversation-history': '/conversation-history',
   profile: '/profile',
 };
@@ -81,7 +83,21 @@ export type ScreenActionKey =
   | 'showTasks'
   | 'createResume'
   | 'draftEmail'
-  | 'sendEmail';
+  | 'sendEmail'
+  | 'setWorkField'
+  | 'readWorkDraft'
+  | 'navFindPlace'
+  | 'navRepeatNearby'
+  | 'navSelectOption'
+  | 'navConfirmStart'
+  | 'navCancelStart'
+  | 'navRepeatInstruction'
+  | 'navPause'
+  | 'navResume'
+  | 'navStop'
+  | 'navWhereAmI'
+  | 'navHowFar'
+  | 'navSimulateStep';
 
 interface PendingScreenAction {
   targetScreen: ScreenId;
@@ -134,6 +150,11 @@ const SCREEN_DEFAULT_DESCRIPTIONS: Record<
     en: 'You are on the Work Assistant screen. You can say: Show my tasks, Create a new task, Create my resume, Draft an email, Send email, or Go to home.',
     kn: 'ನೀವು ವರ್ಕ್ ಅಸಿಸ್ಟೆಂಟ್ ಪರದೆಯಲ್ಲಿದ್ದೀರಿ. ನನ್ನ ಕಾರ್ಯಗಳನ್ನು ತೋರಿಸಿ, ರೆಸ್ಯೂಮ್ ಮಾಡಿ, ಅಥವಾ ಇಮೇಲ್ ಬರೆಯಿರಿ ಎಂದು ಹೇಳಿ.',
     hi: 'आप वर्क असिस्टेंट स्क्रीन पर हैं। आप कह सकते हैं: मेरे कार्य दिखाओ, रिज़्यूमे बनाओ, या ईमेल ड्राफ्ट करो।',
+  },
+  navigation: {
+    en: 'You are on Smart Voice Navigation. You can say: Take me to the nearest hospital, Find the nearest bus stop, Navigate to my college, Where am I now, Repeat the last direction, Pause navigation, How far is my destination, or Stop navigation.',
+    kn: 'ನೀವು ಸ್ಮಾರ್ಟ್ ವಾಯ್ಸ್ ನ್ಯಾವಿಗೇಷನ್ ಪರದೆಯಲ್ಲಿದ್ದೀರಿ. ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಗೆ ಕರೆದೊಯ್ಯಿರಿ, ನಾನು ಈಗ ಎಲ್ಲಿದ್ದೇನೆ, ಅಥವಾ ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಿ ಎಂದು ಹೇಳಿ.',
+    hi: 'आप स्मार्ट वॉइस नेविगेशन स्क्रीन पर हैं। आप कह सकते हैं: नजदीकी अस्पताल ले चलो, मैं अभी कहाँ हूँ, या नेविगेशन बंद करो।',
   },
   'accessibility-settings': {
     en: 'You are on Accessibility Settings. You can say: Enable dark mode, Enable light mode, Enable high contrast, Switch language to Kannada or Hindi, Increase speech volume, or Go back.',
@@ -355,6 +376,69 @@ export class ScreenActionRegistry {
         return h.sendEmail
           ? h.sendEmail()
           : { success: false, spokenMessage: 'Email confirmation unavailable.', errorCode: 'action_failed' };
+      case 'setWorkField':
+        return h.setWorkField
+          ? h.setWorkField(
+              typeof params?.field === 'string' ? params.field : 'purpose',
+              typeof params?.value === 'string' ? params.value : ''
+            )
+          : { success: false, spokenMessage: 'Form field dictation unavailable.', errorCode: 'action_failed' };
+      case 'readWorkDraft':
+        return h.readWorkDraft
+          ? h.readWorkDraft(
+              params?.draftType === 'resume' || params?.draftType === 'email'
+                ? params.draftType
+                : undefined
+            )
+          : { success: false, spokenMessage: 'Draft reader unavailable.', errorCode: 'action_failed' };
+      case 'navFindPlace':
+        return h.navFindPlace
+          ? h.navFindPlace(typeof params?.query === 'string' ? params.query : undefined)
+          : { success: false, spokenMessage: 'Navigation search unavailable.', errorCode: 'action_failed' };
+      case 'navRepeatNearby':
+        return h.navRepeatNearby
+          ? h.navRepeatNearby()
+          : { success: false, spokenMessage: 'Repeat nearby places unavailable.', errorCode: 'action_failed' };
+      case 'navSelectOption':
+        return h.navSelectOption
+          ? h.navSelectOption(typeof params?.optionIndex === 'number' ? params.optionIndex : 1)
+          : { success: false, spokenMessage: 'Destination selection unavailable.', errorCode: 'action_failed' };
+      case 'navConfirmStart':
+        return h.navConfirmStart
+          ? h.navConfirmStart()
+          : { success: false, spokenMessage: 'Navigation start confirmation unavailable.', errorCode: 'action_failed' };
+      case 'navCancelStart':
+        return h.navCancelStart
+          ? h.navCancelStart()
+          : { success: false, spokenMessage: 'Navigation start cancellation unavailable.', errorCode: 'action_failed' };
+      case 'navRepeatInstruction':
+        return h.navRepeatInstruction
+          ? h.navRepeatInstruction()
+          : { success: false, spokenMessage: 'Repeat direction unavailable.', errorCode: 'action_failed' };
+      case 'navPause':
+        return h.navPause
+          ? h.navPause()
+          : { success: false, spokenMessage: 'Pause navigation unavailable.', errorCode: 'action_failed' };
+      case 'navResume':
+        return h.navResume
+          ? h.navResume()
+          : { success: false, spokenMessage: 'Resume navigation unavailable.', errorCode: 'action_failed' };
+      case 'navStop':
+        return h.navStop
+          ? h.navStop()
+          : { success: false, spokenMessage: 'Stop navigation unavailable.', errorCode: 'action_failed' };
+      case 'navWhereAmI':
+        return h.navWhereAmI
+          ? h.navWhereAmI()
+          : { success: false, spokenMessage: 'Location lookup unavailable.', errorCode: 'action_failed' };
+      case 'navHowFar':
+        return h.navHowFar
+          ? h.navHowFar()
+          : { success: false, spokenMessage: 'Distance lookup unavailable.', errorCode: 'action_failed' };
+      case 'navSimulateStep':
+        return h.navSimulateStep
+          ? h.navSimulateStep()
+          : { success: false, spokenMessage: 'Simulation step unavailable.', errorCode: 'action_failed' };
     }
   }
 
@@ -456,8 +540,9 @@ function mapRemoteToValidatedCommand(
     case 'open_history':
     case 'open_profile':
     case 'open_document':
-    case 'open_work': {
-      const route =
+    case 'open_work':
+    case 'open_navigation': {
+      const route: VoiceRouteTarget =
         targetRoute ??
         (intent === 'open_voice_assistant'
           ? '/voice-assistant'
@@ -469,7 +554,9 @@ function mapRemoteToValidatedCommand(
                 ? '/profile'
                 : intent === 'open_document'
                   ? '/document-reader'
-                  : '/work-assistant');
+                  : intent === 'open_navigation'
+                    ? '/navigation'
+                    : '/work-assistant');
       return {
         intent,
         responseText: remote.response_text,
@@ -477,6 +564,83 @@ function mapRemoteToValidatedCommand(
         suggestedRoute: route,
       };
     }
+    case 'nav_find_place':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: {
+          type: 'nav_find_place',
+          query: typeof params.query === 'string' ? params.query : '',
+        },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_repeat_nearby':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_repeat_nearby' },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_select_option':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: {
+          type: 'nav_select_option',
+          optionIndex: typeof params.optionIndex === 'number' ? params.optionIndex : 1,
+        },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_repeat_instruction':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_repeat_instruction' },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_pause':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_pause' },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_resume':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_resume' },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_stop':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_stop' },
+        suggestedRoute: '/navigation',
+        requiresConfirmation: true,
+      };
+    case 'nav_where_am_i':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_where_am_i' },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_how_far':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_how_far' },
+        suggestedRoute: '/navigation',
+      };
+    case 'nav_simulate_step':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'nav_simulate_step' },
+        suggestedRoute: '/navigation',
+      };
     case 'open_vision':
     case 'vision_start_camera':
       return {
@@ -778,6 +942,11 @@ export async function handleVoiceCommand(
 
   const registry = deps.registry ?? defaultScreenActionRegistry;
   const cleaned = rawText.trim();
+  const hasAnyPendingConfirmation = Boolean(
+    pendingConfirmation ||
+      (currentScreen === 'navigation' &&
+        registry.getHandlers('navigation')?.navHasPendingStart?.())
+  );
 
   let command = processVoiceCommand(
     cleaned,
@@ -786,7 +955,7 @@ export async function handleVoiceCommand(
     {
       ...context,
       currentScreen,
-      hasPendingConfirmation: Boolean(pendingConfirmation),
+      hasPendingConfirmation: hasAnyPendingConfirmation,
     },
     settings.speechVolume ?? 0.85,
     settings.speechRate
@@ -803,7 +972,7 @@ export async function handleVoiceCommand(
         conversationId,
         lastIntent: context.lastIntent,
         currentScreen,
-        hasPendingConfirmation: Boolean(pendingConfirmation),
+        hasPendingConfirmation: hasAnyPendingConfirmation,
         accessToken,
       });
       if (remote) {
@@ -873,6 +1042,26 @@ export async function handleVoiceCommand(
   }
 
   if (command.intent === 'cancel_action') {
+    if (
+      !pendingConfirmation &&
+      currentScreen === 'navigation' &&
+      registry.getHandlers('navigation')?.navHasPendingStart?.()
+    ) {
+      try {
+        const outcome = await registry.invokeRegisteredAction('navigation', 'navCancelStart');
+        return {
+          intent: 'cancel_action',
+          spokenText: outcome.spokenMessage,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: !outcome.alreadySpoken,
+          executed: outcome.success,
+        };
+      } catch {
+        // Fallback to standard cancellation message below
+      }
+    }
     const cancelMsg =
       pendingConfirmation?.cancelMessage ??
       localizedText(
@@ -1326,6 +1515,164 @@ export async function handleVoiceCommand(
         'showTasks',
         command.responseText
       );
+
+    case 'work_set_field':
+      return runOrDeferScreenAction(
+        'work-assistant',
+        'setWorkField',
+        command.responseText,
+        { field: command.action.field, value: command.action.value }
+      );
+
+    case 'work_read_draft':
+      return runOrDeferScreenAction(
+        'work-assistant',
+        'readWorkDraft',
+        command.responseText,
+        { draftType: command.action.draftType }
+      );
+
+    case 'nav_find_place':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navFindPlace',
+        command.responseText,
+        { query: command.action.query }
+      );
+
+    case 'nav_repeat_nearby':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navRepeatNearby',
+        command.responseText
+      );
+
+    case 'nav_select_option': {
+      if (currentScreen !== 'navigation') {
+        deps.navigate('/navigation');
+      }
+      const outcome = await registry.invokeRegisteredAction(
+        'navigation',
+        'navSelectOption',
+        { optionIndex: command.action.optionIndex }
+      );
+      return {
+        intent: 'nav_select_option',
+        spokenText: outcome.spokenMessage,
+        responseLanguage,
+        suggestedRoute: '/navigation',
+        navigatedTo: currentScreen !== 'navigation' ? '/navigation' : undefined,
+        conversationId: activeConversationId,
+        pendingConfirmation: outcome.success
+          ? {
+              intent: 'nav_select_option',
+              promptMessage: outcome.spokenMessage,
+              cancelMessage: localizedText(
+                responseLanguage,
+                'Navigation start cancelled.',
+                'ನ್ಯಾವಿಗೇಷನ್ ಪ್ರಾರಂಭ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+                'नेविगेशन शुरू करना रद्द कर दिया गया है।'
+              ),
+              confirm: () =>
+                registry.invokeRegisteredAction('navigation', 'navConfirmStart'),
+            }
+          : null,
+        shouldSpeak: !outcome.alreadySpoken,
+        executed: outcome.success,
+      };
+    }
+
+    case 'nav_repeat_instruction':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navRepeatInstruction',
+        command.responseText
+      );
+
+    case 'nav_pause':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navPause',
+        command.responseText
+      );
+
+    case 'nav_resume':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navResume',
+        command.responseText
+      );
+
+    case 'nav_where_am_i':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navWhereAmI',
+        command.responseText
+      );
+
+    case 'nav_how_far':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navHowFar',
+        command.responseText
+      );
+
+    case 'nav_simulate_step':
+      return runOrDeferScreenAction(
+        'navigation',
+        'navSimulateStep',
+        command.responseText
+      );
+
+    case 'nav_stop': {
+      const navHandlers = registry.getHandlers('navigation');
+      if (navHandlers?.navHasActiveRoute && !navHandlers.navHasActiveRoute()) {
+        return {
+          intent: 'nav_stop',
+          spokenText: localizedText(
+            responseLanguage,
+            'No walking navigation is currently active.',
+            'ಪ್ರಸ್ತುತ ಯಾವುದೇ ನ್ಯಾವಿಗೇಷನ್ ಚಾಲ್ತಿಯಲ್ಲಿಲ್ಲ.',
+            'अभी कोई पैदल नेविगेशन सक्रिय नहीं है।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      if (currentScreen !== 'navigation') {
+        deps.navigate('/navigation');
+      }
+      const stopPrompt = localizedText(
+        responseLanguage,
+        'Are you sure you want to stop active navigation? Say yes to confirm or no to continue.',
+        'ನೀವು ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಲು ಖಚಿತವಾಗಿ ಬಯಸುವಿರಾ? ಹೌದು ಅಥವಾ ಬೇಡ ಎಂದು ಹೇಳಿ.',
+        'क्या आप वाकई सक्रिय नेविगेशन रोकना चाहते हैं? हाँ या नहीं कहें।'
+      );
+      return {
+        intent: 'nav_stop',
+        spokenText: stopPrompt,
+        responseLanguage,
+        suggestedRoute: '/navigation',
+        navigatedTo: currentScreen !== 'navigation' ? '/navigation' : undefined,
+        conversationId: activeConversationId,
+        pendingConfirmation: {
+          intent: 'nav_stop',
+          promptMessage: stopPrompt,
+          cancelMessage: localizedText(
+            responseLanguage,
+            'Continuing walking navigation.',
+            'ನ್ಯಾವಿಗೇಷನ್ ಮುಂದುವರಿಸಲಾಗುತ್ತಿದೆ.',
+            'पैदल नेविगेशन जारी है।'
+          ),
+          confirm: () => registry.invokeRegisteredAction('navigation', 'navStop'),
+        },
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
 
     case 'work_send_email': {
       const workHandlers = registry.getHandlers('work-assistant');

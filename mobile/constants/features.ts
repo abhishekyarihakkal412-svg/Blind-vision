@@ -24,8 +24,20 @@ export const DASHBOARD_FEATURES: DashboardFeature[] = [
     accessibilityHint: 'Opens AI Vision camera capture and image description.',
     targetPhase: 'Active',
     phaseSummary:
-      'Camera capture, image picker, uncertainty disclosures, and spoken descriptions are active (live Gemini backend connects in Phase 6).',
+      'Camera capture, image picker, uncertainty disclosures, and spoken descriptions are active.',
     accentColor: '#60A5FA',
+    isAvailable: true,
+  },
+  {
+    id: 'smart-navigation',
+    title: 'Smart Voice Navigation',
+    subtitle: 'Search nearby places, hear walking turn directions, and track distance hands-free.',
+    icon: 'navigate-circle-outline',
+    accessibilityHint: 'Opens Smart Voice Navigation for location, nearby public places, and spoken walking steps.',
+    targetPhase: 'Active',
+    phaseSummary:
+      'GPS location check, hospital/college/bus/rail search, spoken walking turns, off-route alerts, and indoor route simulation.',
+    accentColor: '#22D3EE',
     isAvailable: true,
   },
   {

@@ -376,3 +376,329 @@ async def test_document_read_and_ask_graceful_fallback_when_gemini_fails(
     )
     assert ask_res.status_code == 200
     assert "1450" in ask_res.json()["answer"]
+
+
+@pytest.mark.anyio
+async def test_smart_navigation_endpoints_and_voice_commands(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    from app.schemas.navigation import NavigationPlace
+    from app.services import navigation_service
+
+    async def fake_overpass(category, lat, lng, radius_meters):
+        return [
+            NavigationPlace(
+                id="hosp-1",
+                name="District Civil Hospital",
+                category="hospital",
+                address="MG Road, Hubballi",
+                latitude=lat + 0.004,
+                longitude=lng + 0.002,
+                distance_meters=490,
+            )
+        ]
+
+    monkeypatch.setattr(navigation_service, "_search_osm_overpass", fake_overpass)
+
+    # Category search returns nearest hospitals
+    search_res = await client.post(
+        "/api/navigation/search",
+        json={
+            "query": "",
+            "category": "hospital",
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "language": "en",
+        },
+    )
+    assert search_res.status_code == 200
+    assert search_res.json()["provider"] == "osm-overpass"
+    assert search_res.json()["places"][0]["name"] == "District Civil Hospital"
+
+    # Ambiguous query triggers clarification prompt
+    ambiguous_res = await client.post(
+        "/api/navigation/search",
+        json={
+            "query": "nearby",
+            "category": "all",
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "language": "en",
+        },
+    )
+    assert ambiguous_res.status_code == 200
+    assert ambiguous_res.json()["needs_clarification"] is True
+    assert "specific place" in ambiguous_res.json()["clarification_message"].lower()
+
+    # Mock OSRM walking response
+    class FakeOsrmResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "code": "Ok",
+                "routes": [
+                    {
+                        "distance": 460,
+                        "duration": 380,
+                        "geometry": {
+                            "coordinates": [
+                                [75.124, 15.3647],
+                                [75.125, 15.366],
+                                [75.126, 15.3687],
+                            ]
+                        },
+                        "legs": [
+                            {
+                                "steps": [
+                                    {
+                                        "distance": 210,
+                                        "name": "Station Road",
+                                        "maneuver": {
+                                            "type": "depart",
+                                            "modifier": "straight",
+                                            "location": [75.124, 15.3647],
+                                        },
+                                        "geometry": {
+                                            "coordinates": [
+                                                [75.124, 15.3647],
+                                                [75.125, 15.366],
+                                            ]
+                                        },
+                                    },
+                                    {
+                                        "distance": 0,
+                                        "name": "",
+                                        "maneuver": {
+                                            "type": "arrive",
+                                            "location": [75.126, 15.3687],
+                                        },
+                                        "geometry": {
+                                            "coordinates": [
+                                                [75.126, 15.3687],
+                                            ]
+                                        },
+                                    },
+                                ]
+                            }
+                        ],
+                    }
+                ]
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, *args, **kwargs):
+            if "nominatim" in url:
+                raise RuntimeError("offline")
+            return FakeOsrmResp()
+
+    monkeypatch.setattr(navigation_service.httpx, "AsyncClient", FakeAsyncClient)
+
+    route_res = await client.post(
+        "/api/navigation/route",
+        json={
+            "origin_lat": 15.3647,
+            "origin_lng": 75.124,
+            "dest_lat": 15.3687,
+            "dest_lng": 75.126,
+            "dest_name": "District Civil Hospital",
+            "language": "en",
+        },
+    )
+    assert route_res.status_code == 200
+    body = route_res.json()
+    assert body["provider"] == "osrm-foot"
+    assert len(body["steps"]) == 2
+    assert "white cane" in body["safety_disclaimer"].lower()
+
+    # Reverse geocode coordinate fallback
+    rev_res = await client.post(
+        "/api/navigation/reverse",
+        json={"latitude": 15.3647, "longitude": 75.124, "language": "en"},
+    )
+    assert rev_res.status_code == 200
+    assert rev_res.json()["provider"] == "coordinates-fallback"
+
+    # Walking route outage -> 503
+    async def broken_route(**kwargs):
+        raise RuntimeError("network offline")
+
+    monkeypatch.setattr("app.api.navigation.calculate_walking_route", broken_route)
+    err_route = await client.post(
+        "/api/navigation/route",
+        json={
+            "origin_lat": 15.3647,
+            "origin_lng": 75.124,
+            "dest_lat": 15.3687,
+            "dest_lng": 75.126,
+            "dest_name": "Hospital",
+            "language": "en",
+        },
+    )
+    assert err_route.status_code == 503
+
+    # Multilingual navigation voice intent tests
+    for phrase, lang, expected_intent, expected_confirm in [
+        ("Take me to the nearest hospital", "en", "nav_find_place", False),
+        ("Find nearby hospitals", "en", "nav_find_place", False),
+        ("Find nearby bus stops", "en", "nav_find_place", False),
+        ("Find nearby restaurants", "en", "nav_find_place", False),
+        ("Find nearby pharmacies", "en", "nav_find_place", False),
+        ("Find the nearest ATM", "en", "nav_find_place", False),
+        ("Find nearby railway stations", "en", "nav_find_place", False),
+        ("Tell me the nearest available place", "en", "nav_find_place", False),
+        ("Repeat nearby places", "en", "nav_repeat_nearby", False),
+        ("Find the nearest bus stop", "en", "nav_find_place", False),
+        ("Navigate to my college", "en", "nav_find_place", False),
+        ("Repeat the last direction", "en", "nav_repeat_instruction", False),
+        ("Where am I now?", "en", "nav_where_am_i", False),
+        ("How far is my destination?", "en", "nav_how_far", False),
+        ("Stop navigation", "en", "nav_stop", True),
+        ("ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಗೆ ಕರೆದೊಯ್ಯಿರಿ", "kn", "nav_find_place", False),
+        ("नजदीकी अस्पताल ले चलो", "hi", "nav_find_place", False),
+    ]:
+        cmd_res = await client.post(
+            "/api/assistant/command",
+            json={"command": phrase, "language": lang},
+        )
+        assert cmd_res.status_code == 200
+        cmd_json = cmd_res.json()
+        assert cmd_json["intent"] == expected_intent
+        assert cmd_json["target_route"] == "/navigation"
+        assert cmd_json["requires_confirmation"] is expected_confirm
+
+
+@pytest.mark.anyio
+async def test_nearby_strict_radius_expansion_google_and_osm(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    from app.schemas.navigation import NavigationPlace
+    from app.services import navigation_service
+
+    # 1. Google Places API (New) searchNearby uses locationRestriction & rejects > radius results
+    captured_requests = []
+
+    class FakeGoogleNewClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers=None, json=None, **kwargs):
+            captured_requests.append((url, headers, json))
+
+            class FakeResp:
+                status_code = 200
+
+                def json(self_inner):
+                    radius = json["locationRestriction"]["circle"]["radius"]
+                    lat = json["locationRestriction"]["circle"]["center"]["latitude"]
+                    lng = json["locationRestriction"]["circle"]["center"]["longitude"]
+                    if radius <= 500:
+                        # Inject a rogue 4.8 km outlier + empty within 500m -> must reject 4.8km & expand!
+                        return {
+                            "places": [
+                                {
+                                    "id": "far-outlier",
+                                    "displayName": {"text": "Distant Hospital 4.8km"},
+                                    "formattedAddress": "Far Highway",
+                                    "location": {"latitude": lat + 0.043, "longitude": lng},
+                                }
+                            ]
+                        }
+                    # Within 1000m returns two real nearby pharmacies (720m and 310m)
+                    return {
+                        "places": [
+                            {
+                                "id": "pharm-farther",
+                                "displayName": {"text": "City Pharma 720m"},
+                                "formattedAddress": "2nd Cross",
+                                "location": {"latitude": lat + 0.0065, "longitude": lng},
+                            },
+                            {
+                                "id": "pharm-closer",
+                                "displayName": {"text": "Apollo Pharmacy 310m"},
+                                "formattedAddress": "Main Road",
+                                "location": {"latitude": lat + 0.0028, "longitude": lng},
+                            },
+                        ]
+                    }
+
+            return FakeResp()
+
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(navigation_service, "_has_google_maps_key", lambda: True)
+    monkeypatch.setattr(navigation_service.httpx, "AsyncClient", FakeGoogleNewClient)
+    settings_obj = get_settings()
+    monkeypatch.setattr(settings_obj, "google_maps_api_key", "test-google-key")
+
+    gp_res = await client.post(
+        "/api/navigation/search",
+        json={
+            "query": "",
+            "category": "pharmacy",
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "radius_meters": 500,
+            "strict_nearby": True,
+            "language": "en",
+        },
+    )
+    assert gp_res.status_code == 200
+    gp_json = gp_res.json()
+    assert gp_json["provider"] == "google-places"
+    # Started at 500m -> expanded to 1000m -> rejected 4.8km outlier & sorted closest first
+    assert gp_json["search_radius_meters"] == 1000
+    assert gp_json["expanded_radius"] is True
+    assert len(captured_requests) == 2
+    assert captured_requests[0][2]["locationRestriction"]["circle"]["radius"] == 500.0
+    assert captured_requests[0][2]["rankPreference"] == "DISTANCE"
+    assert captured_requests[1][2]["locationRestriction"]["circle"]["radius"] == 1000.0
+    assert gp_json["places"][0]["name"] == "Apollo Pharmacy 310m"
+    assert gp_json["places"][0]["distance_meters"] < gp_json["places"][1]["distance_meters"]
+
+    # 2. If nothing is found up to 2km -> returns empty + clarification, NEVER 4-5km silent results
+    monkeypatch.setattr(navigation_service, "_has_google_maps_key", lambda: False)
+    seen_radii = []
+
+    async def empty_overpass(category, lat, lng, radius_meters):
+        seen_radii.append(radius_meters)
+        return []
+
+    async def empty_nominatim(query, category, lat, lng, radius_meters):
+        return []
+
+    monkeypatch.setattr(navigation_service, "_search_osm_overpass", empty_overpass)
+    monkeypatch.setattr(navigation_service, "_search_osm_nominatim", empty_nominatim)
+
+    none_res = await client.post(
+        "/api/navigation/search",
+        json={
+            "query": "",
+            "category": "atm",
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "radius_meters": 500,
+            "strict_nearby": True,
+            "language": "en",
+        },
+    )
+    assert none_res.status_code == 200
+    assert seen_radii == [500, 1000, 2000]
+    assert none_res.json()["places"] == []
+    assert none_res.json()["search_radius_meters"] == 2000
+    assert "no nearby atm" in none_res.json()["clarification_message"].lower()

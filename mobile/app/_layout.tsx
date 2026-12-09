@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   AccessibilityProvider,
   AuthProvider,
+  SmartNavigationProvider,
   VoiceCommandProvider,
   useAccessibility,
 } from '@/hooks';
@@ -34,6 +35,7 @@ function RootNavigator() {
       <Stack.Screen name="vision" />
       <Stack.Screen name="document-reader" />
       <Stack.Screen name="work-assistant" />
+      <Stack.Screen name="navigation" />
       <Stack.Screen name="conversation-history" />
       <Stack.Screen name="profile" />
       <Stack.Screen name="accessibility-settings" />
@@ -46,9 +48,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AccessibilityProvider>
         <AuthProvider>
-          <VoiceCommandProvider>
-            <RootNavigator />
-          </VoiceCommandProvider>
+          <SmartNavigationProvider>
+            <VoiceCommandProvider>
+              <RootNavigator />
+            </VoiceCommandProvider>
+          </SmartNavigationProvider>
         </AuthProvider>
       </AccessibilityProvider>
     </SafeAreaProvider>

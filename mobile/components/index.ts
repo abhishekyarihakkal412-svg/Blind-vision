@@ -11,3 +11,4 @@ export { GlobalVoiceBar } from './GlobalVoiceBar';
 export { LanguageSelector } from './LanguageSelector';
 export { MicButton } from './MicButton';
 export { SafetyNoticeBanner } from './SafetyNoticeBanner';
+export { SmartMapView } from './SmartMapView';

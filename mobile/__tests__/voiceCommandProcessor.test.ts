@@ -164,4 +164,52 @@ describe('processVoiceCommand & multilingual natural language NLU', () => {
     });
     expect(cancelRes.intent).toBe('cancel_action');
   });
+
+  it('recognizes Smart Voice Navigation intents in English, Kannada, and Hindi', () => {
+    const hospital = processVoiceCommand('Take me to the nearest hospital', 'en', 1);
+    expect(hospital.intent).toBe('nav_find_place');
+    expect(hospital.suggestedRoute).toBe('/navigation');
+
+    const bus = processVoiceCommand('Find the nearest bus stop', 'en', 1);
+    expect(bus.intent).toBe('nav_find_place');
+
+    const college = processVoiceCommand('Navigate to my college', 'en', 1);
+    expect(college.intent).toBe('nav_find_place');
+
+    const repeat = processVoiceCommand('Repeat the last direction', 'en', 1);
+    expect(repeat.intent).toBe('nav_repeat_instruction');
+
+    const where = processVoiceCommand('Where am I now?', 'en', 1);
+    expect(where.intent).toBe('nav_where_am_i');
+
+    const howFar = processVoiceCommand('How far is my destination?', 'en', 1);
+    expect(howFar.intent).toBe('nav_how_far');
+
+    const stop = processVoiceCommand('Stop navigation', 'en', 1);
+    expect(stop.intent).toBe('nav_stop');
+    expect(stop.requiresConfirmation).toBe(true);
+
+    const opt = processVoiceCommand('Select option 1', 'en', 1, {
+      currentScreen: 'navigation',
+    });
+    expect(opt.intent).toBe('nav_select_option');
+    expect(opt.params?.optionIndex).toBe(1);
+
+    const knNav = processVoiceCommand('ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಗೆ ಕರೆದೊಯ್ಯಿರಿ', 'kn', 1);
+    expect(knNav.intent).toBe('nav_find_place');
+
+    const hiNav = processVoiceCommand('नजदीकी अस्पताल ले चलो', 'hi', 1);
+    expect(hiNav.intent).toBe('nav_find_place');
+
+    expect(processVoiceCommand('Find nearby hospitals', 'en', 1).intent).toBe('nav_find_place');
+    expect(processVoiceCommand('Find nearby bus stops', 'en', 1).intent).toBe('nav_find_place');
+    expect(processVoiceCommand('Find nearby restaurants', 'en', 1).intent).toBe('nav_find_place');
+    expect(processVoiceCommand('Find nearby pharmacies', 'en', 1).intent).toBe('nav_find_place');
+    expect(processVoiceCommand('Find the nearest ATM', 'en', 1).intent).toBe('nav_find_place');
+    expect(processVoiceCommand('Find nearby railway stations', 'en', 1).intent).toBe('nav_find_place');
+    const nearestAvail = processVoiceCommand('Tell me the nearest available place', 'en', 1);
+    expect(nearestAvail.intent).toBe('nav_find_place');
+    expect(nearestAvail.params?.query).toBe('nearest_available');
+    expect(processVoiceCommand('Repeat nearby places', 'en', 1).intent).toBe('nav_repeat_nearby');
+  });
 });

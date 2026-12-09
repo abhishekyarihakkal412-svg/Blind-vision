@@ -11,3 +11,4 @@ export * from './visionService';
 export * from './documentService';
 export * from './workService';
 export * from './conversationService';
+export * from './navigationService';

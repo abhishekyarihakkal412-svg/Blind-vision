@@ -500,4 +500,272 @@ describe('VoiceCommandHandler end-to-end 12 action scenarios', () => {
     });
     expect(guestSignedIn).toBe(true);
   });
+
+  it('executes Smart Voice Navigation commands, option confirmation, pause/resume, and stop safety confirmation', async () => {
+    const env = createMockEnv();
+    let searchedQuery = '';
+    let selectedOption = 0;
+    let routeActive = false;
+    let paused = false;
+
+    const unregister = env.registry.register('navigation', {
+      navFindPlace: async (q?: string) => {
+        searchedQuery = q || '';
+        return {
+          success: true,
+          spokenMessage: `Found City Hospital for ${searchedQuery}. Say Option 1 to select.`,
+        };
+      },
+      navSelectOption: async (idx: number) => {
+        selectedOption = idx;
+        return {
+          success: true,
+          spokenMessage: 'Selected City Hospital. Say yes to start.',
+        };
+      },
+      navConfirmStart: async () => {
+        routeActive = true;
+        return {
+          success: true,
+          spokenMessage: 'Walking guidance started.',
+        };
+      },
+      navHasActiveRoute: () => routeActive,
+      navRepeatInstruction: async () => ({
+        success: true,
+        spokenMessage: 'Walk straight for 120 meters.',
+      }),
+      navPause: async () => {
+        paused = true;
+        return { success: true, spokenMessage: 'Instructions paused.' };
+      },
+      navResume: async () => {
+        paused = false;
+        return { success: true, spokenMessage: 'Instructions resumed.' };
+      },
+      navStop: async () => {
+        routeActive = false;
+        return { success: true, spokenMessage: 'Navigation stopped.' };
+      },
+      navWhereAmI: async () => ({
+        success: true,
+        spokenMessage: 'You are near MG Road.',
+      }),
+      navHowFar: async () => ({
+        success: true,
+        spokenMessage: '450 meters remaining.',
+      }),
+    });
+
+    const findRes = await handleVoiceCommand({
+      rawText: 'Take me to the nearest hospital',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(findRes.executed).toBe(true);
+    expect(searchedQuery.toLowerCase()).toContain('hospital');
+
+    const pickRes = await handleVoiceCommand({
+      rawText: 'Select option 1',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(selectedOption).toBe(1);
+    expect(pickRes.pendingConfirmation).not.toBeNull();
+
+    const confirmStartRes = await handleVoiceCommand({
+      rawText: 'Yes',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: pickRes.pendingConfirmation,
+      history: [],
+      deps: env.deps,
+    });
+    expect(confirmStartRes.executed).toBe(true);
+    expect(routeActive).toBe(true);
+
+    const repeatRes = await handleVoiceCommand({
+      rawText: 'Repeat the last direction',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(repeatRes.spokenText).toContain('120 meters');
+
+    await handleVoiceCommand({
+      rawText: 'Pause navigation',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(paused).toBe(true);
+
+    await handleVoiceCommand({
+      rawText: 'Resume navigation',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(paused).toBe(false);
+
+    const whereRes = await handleVoiceCommand({
+      rawText: 'Where am I now?',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(whereRes.spokenText).toContain('MG Road');
+
+    const farRes = await handleVoiceCommand({
+      rawText: 'How far is my destination?',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(farRes.spokenText).toContain('450 meters');
+
+    const stopAsk = await handleVoiceCommand({
+      rawText: 'Stop navigation',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(stopAsk.pendingConfirmation).not.toBeNull();
+    expect(routeActive).toBe(true);
+
+    const cancelStop = await handleVoiceCommand({
+      rawText: 'No',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: stopAsk.pendingConfirmation,
+      history: [],
+      deps: env.deps,
+    });
+    expect(cancelStop.intent).toBe('cancel_action');
+    expect(routeActive).toBe(true);
+
+    const confirmStop = await handleVoiceCommand({
+      rawText: 'Yes',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: stopAsk.pendingConfirmation,
+      history: [],
+      deps: env.deps,
+    });
+    expect(confirmStop.executed).toBe(true);
+    expect(routeActive).toBe(false);
+
+    unregister();
+
+    // Verify voice Yes/No works even when start dialog was opened by touch
+    let touchPending = true;
+    let touchCancelled = false;
+    const unregisterTouch = env.registry.register('navigation', {
+      navHasPendingStart: () => touchPending,
+      navCancelStart: async () => {
+        touchPending = false;
+        touchCancelled = true;
+        return { success: true, spokenMessage: 'Cancelled.', alreadySpoken: true };
+      },
+      navConfirmStart: async () => {
+        touchPending = false;
+        return { success: true, spokenMessage: 'Started.', alreadySpoken: true };
+      },
+    });
+    const voiceCancelTouch = await handleVoiceCommand({
+      rawText: 'No',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(voiceCancelTouch.intent).toBe('cancel_action');
+    expect(touchCancelled).toBe(true);
+    unregisterTouch();
+  });
+
+  it('supports hands-free Work Assistant form field dictation and draft readout', async () => {
+    const env = createMockEnv();
+    const fields: Record<string, string> = {};
+    let readRequested: string | undefined;
+
+    const unregister = env.registry.register('work-assistant', {
+      setWorkField: async (field: string, value: string) => {
+        fields[field] = value;
+        return { success: true, spokenMessage: `Set ${field} to ${value}.` };
+      },
+      readWorkDraft: async (draftType?: 'email' | 'resume') => {
+        readRequested = draftType ?? 'email';
+        return { success: true, spokenMessage: 'Reading draft.' };
+      },
+    });
+
+    const subjRes = await handleVoiceCommand({
+      rawText: 'Set subject to Leave Application',
+      currentScreen: 'work-assistant',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(subjRes.executed).toBe(true);
+    expect(fields.subject).toBe('Leave Application');
+
+    const nameRes = await handleVoiceCommand({
+      rawText: 'Set my name to Asha Rao',
+      currentScreen: 'work-assistant',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(nameRes.executed).toBe(true);
+    expect(fields.fullName).toBe('Asha Rao');
+
+    await handleVoiceCommand({
+      rawText: 'Read my email draft',
+      currentScreen: 'work-assistant',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(readRequested).toBe('email');
+
+    unregister();
+  });
 });

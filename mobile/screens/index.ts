@@ -9,4 +9,5 @@ export { VisionScreen } from './VisionScreen';
 export { DocumentScreen } from './DocumentScreen';
 export { WorkAssistantScreen } from './WorkAssistantScreen';
 export { ConversationHistoryScreen } from './ConversationHistoryScreen';
+export { SmartNavigationScreen } from './SmartNavigationScreen';
 export { ProfileScreen } from './ProfileScreen';
