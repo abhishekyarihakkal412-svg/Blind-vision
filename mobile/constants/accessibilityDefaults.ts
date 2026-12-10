@@ -12,6 +12,8 @@ export const DEFAULT_ACCESSIBILITY_SETTINGS: AccessibilitySettings = {
   speechRate: 1,
   hapticFeedbackEnabled: true,
   reduceMotion: false,
+  voiceFirstStartup: false,
+  wakeWordEnabled: true,
   language: 'en',
 };
 

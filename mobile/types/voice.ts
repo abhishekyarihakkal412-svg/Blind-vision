@@ -109,6 +109,8 @@ export type VoiceIntentType =
   | 'change_font_size'
   | 'change_speech_rate'
   | 'change_speech_volume'
+  | 'toggle_continuous_listening'
+  | 'toggle_wake_word'
   | 'explain_current_screen'
   | 'confirm_action'
   | 'cancel_action'
@@ -152,6 +154,8 @@ export type VoiceAction =
   | { type: 'set_font_scale'; fontScale: FontScaleOption }
   | { type: 'set_speech_rate'; speechRate: SpeechRateOption }
   | { type: 'set_speech_volume'; volume: number }
+  | { type: 'set_continuous_listening'; enabled: boolean }
+  | { type: 'set_wake_word'; enabled: boolean }
   | { type: 'create_task'; title: string }
   | { type: 'vision_start_camera' }
   | { type: 'vision_capture' }

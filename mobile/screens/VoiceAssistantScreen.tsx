@@ -69,6 +69,7 @@ export function VoiceAssistantScreen() {
     errorMessage,
     turns,
     continuousListening,
+    awaitingWakeCommand,
     toggleContinuousListening,
     pendingConfirmation,
     confirmPendingAction,
@@ -163,13 +164,17 @@ export function VoiceAssistantScreen() {
             state={micState}
             onPress={handleMicPress}
             helperLabel={
-              assistantState === 'listening'
-                ? 'Tap microphone to finish speaking'
-                : assistantState === 'speaking'
-                  ? 'Tap microphone to stop speaking'
-                  : continuousListening
-                    ? `Continuous listening ON • ${SUPPORTED_LANGUAGES[settings.language].name}`
-                    : `Active voice language: ${SUPPORTED_LANGUAGES[settings.language].name}`
+              awaitingWakeCommand
+                ? 'Awake! Speak your command now...'
+                : assistantState === 'listening'
+                  ? continuousListening && (settings.wakeWordEnabled ?? true)
+                    ? 'Listening for wake word "Hey VisionMate"...'
+                    : 'Tap microphone to finish speaking'
+                  : assistantState === 'speaking'
+                    ? 'Tap microphone to stop speaking'
+                    : continuousListening
+                      ? `Hands-Free ON${(settings.wakeWordEnabled ?? true) ? ' • Say "Hey VisionMate"' : ''} • ${SUPPORTED_LANGUAGES[settings.language].name}`
+                      : `Active voice language: ${SUPPORTED_LANGUAGES[settings.language].name}`
             }
           />
           <AccessibleButton

@@ -137,6 +137,12 @@ export function mapSpeechErrorToMessage(code?: string, rawMessage?: string): str
 export async function checkMicrophonePermission(): Promise<VoicePermissionStatus> {
   if (Platform.OS === 'web') {
     if (
+      typeof window !== 'undefined' &&
+      window.isSecureContext === false
+    ) {
+      return 'blocked';
+    }
+    if (
       typeof navigator !== 'undefined' &&
       navigator.permissions &&
       typeof navigator.permissions.query === 'function'
@@ -174,6 +180,16 @@ export async function requestMicrophonePermission(): Promise<{
   errorMessage?: string;
 }> {
   if (Platform.OS === 'web') {
+    if (
+      typeof window !== 'undefined' &&
+      window.isSecureContext === false
+    ) {
+      return {
+        status: 'blocked',
+        errorMessage:
+          'Browser microphone requires a secure origin. Open http://localhost:8081 (or HTTPS) in Chrome/Edge instead of a plain HTTP IP address.',
+      };
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
@@ -276,12 +292,14 @@ export function startSpeechRecognitionSession(
 
     let latestTranscript = '';
     let finished = false;
+    let abortedManually = false;
 
     recognition.onstart = () => {
       callbacks.onStart?.();
     };
 
     recognition.onresult = (event) => {
+      if (finished || abortedManually) return;
       let combined = '';
       let isFinal = false;
 
@@ -298,6 +316,11 @@ export function startSpeechRecognitionSession(
 
       if (isFinal) {
         finished = true;
+        try {
+          recognition.stop();
+        } catch {
+          // Ignore stop errors if already closing
+        }
         callbacks.onFinalResult?.(latestTranscript);
       } else {
         callbacks.onPartialResult?.(latestTranscript);
@@ -305,6 +328,7 @@ export function startSpeechRecognitionSession(
     };
 
     recognition.onerror = (event) => {
+      if (abortedManually || finished) return;
       finished = true;
       callbacks.onError?.(
         mapSpeechErrorToMessage(event.error, event.message),
@@ -313,7 +337,8 @@ export function startSpeechRecognitionSession(
     };
 
     recognition.onend = () => {
-      if (!finished && latestTranscript) {
+      if (!abortedManually && !finished && latestTranscript) {
+        finished = true;
         callbacks.onFinalResult?.(latestTranscript);
       }
       callbacks.onEnd?.();
@@ -338,6 +363,7 @@ export function startSpeechRecognitionSession(
         }
       },
       abort: () => {
+        abortedManually = true;
         finished = true;
         try {
           recognition.abort();

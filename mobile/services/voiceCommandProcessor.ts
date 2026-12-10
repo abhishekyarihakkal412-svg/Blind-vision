@@ -90,6 +90,77 @@ function helpResponse(language: SupportedLanguage): string {
   );
 }
 
+export interface WakeWordMatch {
+  detected: boolean;
+  wakePhrase?: string;
+  remainingCommand: string;
+}
+
+const WAKE_PHRASES = [
+  'wake up vision mate',
+  'wake up visionmate',
+  'hello vision mate',
+  'hello visionmate',
+  'hey vision mate',
+  'hey visionmate',
+  'hey vision made',
+  'hey vision net',
+  'a vision mate',
+  'ok vision mate',
+  'ok visionmate',
+  'hi vision mate',
+  'hi visionmate',
+  'hey vision',
+  'ok vision',
+  'vision mate',
+  'visionmate',
+  'vision made',
+  'vision net',
+  'ಹೇ ವಿಷನ್‌ಮೇಟ್',
+  'ಹೇ ವಿಷನ್ ಮೇಟ್',
+  'ವಿಷನ್‌ಮೇಟ್',
+  'ವಿಷನ್ ಮೇಟ್',
+  'हे विज़नमेट',
+  'हे विजनमेट',
+  'विज़नमेट',
+  'विजनमेट',
+];
+
+/**
+ * Detects whether an utterance starts with or contains the VisionMate wake word
+ * and extracts any trailing command spoken in the same phrase.
+ */
+export function parseWakeWordUtterance(rawInput: string): WakeWordMatch {
+  const cleaned = rawInput.trim();
+  if (!cleaned) {
+    return { detected: false, remainingCommand: '' };
+  }
+  const lower = cleaned.toLowerCase();
+  for (const phrase of WAKE_PHRASES) {
+    const idx = lower.indexOf(phrase);
+    if (idx === -1) continue;
+    // Check leading boundary for ASCII phrases so random substrings don't match accidentally
+    const isAscii = /^[a-z0-9\s]+$/.test(phrase);
+    if (isAscii && idx > 0 && /[a-z0-9]/.test(lower[idx - 1])) {
+      continue;
+    }
+    const endIdx = idx + phrase.length;
+    if (isAscii && endIdx < lower.length && /[a-z0-9]/.test(lower[endIdx])) {
+      continue;
+    }
+    const after = cleaned
+      .slice(endIdx)
+      .replace(/^[\s,.:;!?-]+/, '')
+      .trim();
+    return {
+      detected: true,
+      wakePhrase: phrase,
+      remainingCommand: after,
+    };
+  }
+  return { detected: false, remainingCommand: '' };
+}
+
 /**
  * Processes a transcribed voice command with natural-language multilingual NLU,
  * parameter extraction, confirmation detection, and contextual follow-ups.
@@ -981,6 +1052,105 @@ export function processVoiceCommand(
         `बोलने की गति ${nextRate}x पर सेट की गई है।`
       ),
       action: { type: 'set_speech_rate', speechRate: nextRate },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'stop continuous listening',
+      'disable continuous listening',
+      'turn off continuous listening',
+      'stop hands free',
+      'turn off hands free',
+      'exit hands free',
+      'ನಿರಂತರ ಆಲಿಸುವಿಕೆ ನಿಲ್ಲಿಸಿ',
+      'ಹ್ಯಾಂಡ್ಸ್ ಫ್ರೀ ನಿಲ್ಲಿಸಿ',
+      'लगातार सुनना बंद',
+      'हैंड्स फ्री बंद',
+    ])
+  ) {
+    return {
+      intent: 'toggle_continuous_listening',
+      responseText: localizedText(
+        currentLanguage,
+        'Continuous hands-free listening disabled.',
+        'ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆಯನ್ನು ಆಫ್ ಮಾಡಲಾಗಿದೆ.',
+        'निरंतर हैंड्स-फ्री सुनना बंद कर दिया गया है।'
+      ),
+      action: { type: 'set_continuous_listening', enabled: false },
+      params: { enabled: false },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'continuous listening',
+      'hands free mode',
+      'hands-free mode',
+      'hands free listening',
+      'keep listening',
+      'start hands free',
+      'ನಿರಂತರ ಆಲಿಸುವಿಕೆ',
+      'ಹ್ಯಾಂಡ್ಸ್ ಫ್ರೀ',
+      'लगातार सुनना',
+      'हैंड्स फ्री',
+    ])
+  ) {
+    return {
+      intent: 'toggle_continuous_listening',
+      responseText: localizedText(
+        currentLanguage,
+        'Continuous hands-free listening enabled. Speak into your earphone anytime.',
+        'ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆ ಆನ್ ಮಾಡಲಾಗಿದೆ.',
+        'निरंतर हैंड्स-फ्री सुनना चालू कर दिया गया है। कभी भी अपने ईयरफोन में बोलें।'
+      ),
+      action: { type: 'set_continuous_listening', enabled: true },
+      params: { enabled: true },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'disable wake word',
+      'turn off wake word',
+      'stop wake word',
+      'ವೇಕ್ ವರ್ಡ್ ನಿಲ್ಲಿಸಿ',
+      'वेक वर्ड बंद',
+    ])
+  ) {
+    return {
+      intent: 'toggle_wake_word',
+      responseText: localizedText(
+        currentLanguage,
+        'Wake word requirement disabled. Hands-free mode will listen directly without saying Hey VisionMate.',
+        'ವೇಕ್ ವರ್ಡ್ ಆಫ್ ಮಾಡಲಾಗಿದೆ.',
+        'वेक वर्ड बंद कर दिया गया है।'
+      ),
+      action: { type: 'set_wake_word', enabled: false },
+      params: { enabled: false },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'enable wake word',
+      'turn on wake word',
+      'use wake word',
+      'wake word',
+      'ವೇಕ್ ವರ್ಡ್',
+      'वेक वर्ड',
+    ])
+  ) {
+    return {
+      intent: 'toggle_wake_word',
+      responseText: localizedText(
+        currentLanguage,
+        'Wake word activated. In hands-free mode, say Hey VisionMate to start a voice command.',
+        'ವೇಕ್ ವರ್ಡ್ ಆನ್ ಮಾಡಲಾಗಿದೆ. ಧ್ವನಿ ಆಜ್ಞೆ ಪ್ರಾರಂಭಿಸಲು ಹೇ ವಿಷನ್‌ಮೇಟ್ ಎಂದು ಹೇಳಿ.',
+        'वेक वर्ड चालू हो गया है। वॉइस कमांड शुरू करने के लिए हे विज़नमेट बोलें।'
+      ),
+      action: { type: 'set_wake_word', enabled: true },
+      params: { enabled: true },
     };
   }
 

@@ -83,6 +83,8 @@ INTENT_REGISTRY: Dict[str, IntentSpec] = {
     "toggle_high_contrast": IntentSpec(None, "set_high_contrast"),
     "change_font_size": IntentSpec(None, "set_font_scale"),
     "change_speech_rate": IntentSpec(None, "set_speech_rate"),
+    "toggle_continuous_listening": IntentSpec(None, "set_continuous_listening"),
+    "toggle_wake_word": IntentSpec(None, "set_wake_word"),
     "explain_current_screen": IntentSpec(None, "explain_current_screen"),
     "confirm_action": IntentSpec(None, "confirm_action"),
     "cancel_action": IntentSpec(None, "cancel_action"),

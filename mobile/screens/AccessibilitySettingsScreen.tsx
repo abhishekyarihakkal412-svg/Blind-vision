@@ -306,6 +306,36 @@ export function AccessibilitySettingsScreen() {
         onValueChange={(value) => updateSettings({ reduceMotion: value })}
       />
 
+      <AccessibleSwitchRow
+        title="Voice-First Startup"
+        description="Opens straight into the Voice Assistant screen after launch for hands-free earphone use."
+        icon="mic-outline"
+        value={Boolean(settings.voiceFirstStartup)}
+        onValueChange={(value) => {
+          updateSettings({ voiceFirstStartup: value });
+          announce(
+            value
+              ? 'Voice-First startup enabled. Future launches will open Voice Assistant.'
+              : 'Voice-First startup disabled. Future launches will open Dashboard.'
+          );
+        }}
+      />
+
+      <AccessibleSwitchRow
+        title='Wake Word ("Hey VisionMate")'
+        description='In hands-free continuous mode, waits for "Hey VisionMate" before running a command so background voices are ignored.'
+        icon="ear-outline"
+        value={settings.wakeWordEnabled ?? true}
+        onValueChange={(value) => {
+          updateSettings({ wakeWordEnabled: value });
+          announce(
+            value
+              ? 'Wake word enabled. Say Hey VisionMate to start voice commands.'
+              : 'Wake word disabled. Continuous listening will execute speech directly.'
+          );
+        }}
+      />
+
       <View style={styles.footerActions}>
         <AccessibleButton
           label="Replay Onboarding Guide"

@@ -67,29 +67,46 @@ export async function speakText(
       if (token !== activeSpeechToken) return;
     }
     const locale = SUPPORTED_LANGUAGES[language].speechLocale;
+    let settled = false;
+    let watchdog: ReturnType<typeof setTimeout> | null = null;
+    const clearWatchdog = () => {
+      if (watchdog) {
+        clearTimeout(watchdog);
+        watchdog = null;
+      }
+    };
+    const finishSpeech = (errored = false) => {
+      if (settled) return;
+      settled = true;
+      clearWatchdog();
+      if (token === activeSpeechToken) {
+        notifyPlayback(false);
+      }
+      if (errored) {
+        onError?.();
+      } else {
+        onDone?.();
+      }
+    };
+
+    // Guard against browsers (Chrome/Edge speechSynthesis) occasionally failing to fire onend
+    const estimatedMs = Math.max(2500, Math.min(20000, Math.round((trimmed.length * 85) / Math.max(0.75, rate)) + 1500));
+    watchdog = setTimeout(() => {
+      finishSpeech(false);
+    }, estimatedMs);
+    if (typeof (watchdog as unknown as { unref?: () => void }).unref === 'function') {
+      (watchdog as unknown as { unref: () => void }).unref();
+    }
+
     notifyPlayback(true);
     Speech.speak(trimmed, {
       language: locale,
       rate,
       volume: Math.max(0.1, Math.min(1.0, volume)),
       pitch: 1.0,
-      onDone: () => {
-        if (token === activeSpeechToken) {
-          notifyPlayback(false);
-        }
-        onDone?.();
-      },
-      onStopped: () => {
-        if (token === activeSpeechToken) {
-          notifyPlayback(false);
-        }
-      },
-      onError: () => {
-        if (token === activeSpeechToken) {
-          notifyPlayback(false);
-        }
-        onError?.();
-      },
+      onDone: () => finishSpeech(false),
+      onStopped: () => finishSpeech(false),
+      onError: () => finishSpeech(true),
     });
   } catch {
     if (token === activeSpeechToken) {

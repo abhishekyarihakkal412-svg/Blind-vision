@@ -17,6 +17,7 @@ import {
   detectVoiceEngine,
   handleVoiceCommand,
   parseRemoteVoiceCommand,
+  parseWakeWordUtterance,
   recordConversationTurn,
   requestMicrophonePermission,
   sendAssistantChat,
@@ -93,15 +94,19 @@ interface VoiceCommandContextValue {
   turns: VoiceTurn[];
   currentScreen?: ScreenId;
   continuousListening: boolean;
+  awaitingWakeCommand: boolean;
   setContinuousListening: (enabled: boolean) => void;
   toggleContinuousListening: () => void;
   pendingConfirmation: PendingVoiceConfirmation | null;
   confirmPendingAction: () => Promise<void>;
   cancelPendingAction: () => void;
-  startListening: () => Promise<void>;
+  startListening: (fromContinuousLoop?: boolean) => Promise<void>;
   stopListening: () => void;
   stopAudio: () => void;
-  submitCommandText: (rawText: string) => Promise<void>;
+  submitCommandText: (
+    rawText: string,
+    options?: { fromContinuousLoop?: boolean }
+  ) => Promise<void>;
   describeCurrentScreen: () => void;
   openDeviceSettings: () => void;
   clearTurns: () => void;
@@ -132,8 +137,13 @@ export function VoiceCommandProvider({
   const currentScreen = normalizePathnameToScreenId(pathname);
 
   const [engineMode] = useState<VoiceEngineMode>(() => detectVoiceEngine());
-  const [permissionStatus, setPermissionStatus] =
+  const [permissionStatus, setPermissionStatusState] =
     useState<VoicePermissionStatus>('unknown');
+  const permissionStatusRef = useRef<VoicePermissionStatus>('unknown');
+  const setPermissionStatus = useCallback((next: VoicePermissionStatus) => {
+    permissionStatusRef.current = next;
+    setPermissionStatusState(next);
+  }, []);
   const [assistantState, setAssistantState] =
     useState<VoiceAssistantState>('idle');
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -141,12 +151,14 @@ export function VoiceCommandProvider({
   const [lastSpokenFeedback, setLastSpokenFeedback] = useState('');
   const [turns, setTurns] = useState<VoiceTurn[]>([]);
   const [continuousListening, setContinuousListeningState] = useState(false);
+  const [awaitingWakeCommand, setAwaitingWakeCommand] = useState(false);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingVoiceConfirmation | null>(null);
 
   const activeSessionRef = useRef<ActiveVoiceSession | null>(null);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const continuousRef = useRef(false);
+  const awaitingWakeCommandRef = useRef(false);
   const appStateRef = useRef<string>(AppState.currentState ?? 'active');
   const assistantStateRef = useRef<VoiceAssistantState>('idle');
   const contextRef = useRef<VoiceConversationContext>({});
@@ -186,6 +198,8 @@ export function VoiceCommandProvider({
       setContinuousListeningState(enabled);
       if (!enabled) {
         clearResumeTimer();
+        awaitingWakeCommandRef.current = false;
+        setAwaitingWakeCommand(false);
         if (assistantStateRef.current === 'listening') {
           activeSessionRef.current?.stop();
           activeSessionRef.current = null;
@@ -226,7 +240,9 @@ export function VoiceCommandProvider({
     };
   }, [clearResumeTimer]);
 
-  const startListeningRef = useRef<() => Promise<void>>(async () => {});
+  const startListeningRef = useRef<(fromContinuousLoop?: boolean) => Promise<void>>(
+    async () => {}
+  );
 
   const scheduleContinuousResume = useCallback(() => {
     clearResumeTimer();
@@ -240,7 +256,7 @@ export function VoiceCommandProvider({
     }
     resumeTimerRef.current = setTimeout(() => {
       if (continuousRef.current && appStateRef.current === 'active') {
-        startListeningRef.current().catch(() => {});
+        startListeningRef.current(true).catch(() => {});
       }
     }, 450);
   }, [clearResumeTimer]);
@@ -256,10 +272,6 @@ export function VoiceCommandProvider({
       const current = settingsRef.current;
       setLastSpokenFeedback(cleaned);
 
-      if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
-        AccessibilityInfo.announceForAccessibility(cleaned);
-      }
-
       const finish = () => {
         updateAssistantState(
           pendingConfirmationRef.current ? 'awaiting-confirmation' : 'idle'
@@ -269,6 +281,9 @@ export function VoiceCommandProvider({
       };
 
       if (!current.voiceFeedbackEnabled) {
+        if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
+          AccessibilityInfo.announceForAccessibility(cleaned);
+        }
         finish();
         return;
       }
@@ -303,12 +318,55 @@ export function VoiceCommandProvider({
   );
 
   const submitCommandText = useCallback(
-    async (rawText: string) => {
+    async (
+      rawText: string,
+      options?: { fromContinuousLoop?: boolean }
+    ) => {
       const cleaned = rawText.trim();
       if (!cleaned) return;
 
       clearResumeTimer();
       const current = settingsRef.current;
+
+      // In passive continuous loop with wake word active, ignore background chatter
+      // unless "Hey VisionMate" / "VisionMate" is spoken (or confirmation is pending)
+      let effectiveText = cleaned;
+      const wakeGateActive =
+        Boolean(options?.fromContinuousLoop) &&
+        (current.wakeWordEnabled ?? true) &&
+        !awaitingWakeCommandRef.current &&
+        !pendingConfirmationRef.current;
+
+      if (wakeGateActive) {
+        const wakeMatch = parseWakeWordUtterance(cleaned);
+        if (!wakeMatch.detected) {
+          setLiveTranscript('');
+          updateAssistantState('idle');
+          scheduleContinuousResume();
+          return;
+        }
+        if (!wakeMatch.remainingCommand) {
+          awaitingWakeCommandRef.current = true;
+          setAwaitingWakeCommand(true);
+          setLiveTranscript('');
+          triggerHaptic('success');
+          const wakeReply =
+            current.language === 'kn'
+              ? 'ಹೇಳಿ, ಕೇಳುತ್ತಿದ್ದೇನೆ.'
+              : current.language === 'hi'
+                ? 'हाँ, बोलिए।'
+                : 'Yes, listening.';
+          speakResponse(wakeReply, current.language);
+          return;
+        }
+        effectiveText = wakeMatch.remainingCommand;
+      }
+
+      if (awaitingWakeCommandRef.current) {
+        awaitingWakeCommandRef.current = false;
+        setAwaitingWakeCommand(false);
+      }
+
       updateAssistantState('processing');
       setErrorMessage('');
       setLiveTranscript('');
@@ -316,13 +374,13 @@ export function VoiceCommandProvider({
       const userTurn: VoiceTurn = {
         id: `user_${Date.now()}`,
         role: 'user',
-        text: cleaned,
+        text: effectiveText,
         language: current.language,
         timestamp: new Date().toISOString(),
       };
 
       const outcome = await handleVoiceCommand({
-        rawText: cleaned,
+        rawText: effectiveText,
         currentScreen: currentScreenRef.current,
         settings: current,
         context: contextRef.current,
@@ -340,6 +398,7 @@ export function VoiceCommandProvider({
           },
           canGoBack: () => router.canGoBack(),
           updateSettings,
+          setContinuousListening,
           createWorkTask: async (title: string) => {
             await createWorkTask(
               title,
@@ -425,6 +484,8 @@ export function VoiceCommandProvider({
       clearResumeTimer,
       handleDeferredScreenOutcome,
       logout,
+      scheduleContinuousResume,
+      setContinuousListening,
       speakResponse,
       triggerHaptic,
       updateAssistantState,
@@ -441,106 +502,127 @@ export function VoiceCommandProvider({
     }
   }, [updateAssistantState]);
 
-  const startListening = useCallback(async () => {
-    if (assistantStateRef.current === 'listening') {
-      stopListening();
-      return;
-    }
-
-    clearResumeTimer();
-    await stopSpeech();
-    setErrorMessage('');
-    setLiveTranscript('');
-    updateAssistantState('requesting-permission');
-
-    const permResult = await requestMicrophonePermission();
-    setPermissionStatus(permResult.status);
-
-    if (permResult.status !== 'granted') {
-      const msg =
-        permResult.errorMessage ??
-        'Microphone permission is required to use voice commands.';
-      setErrorMessage(msg);
-      updateAssistantState('error');
-      setContinuousListening(false);
-      triggerHaptic('error');
-      announce(msg);
-      return;
-    }
-
-    let gotFinalResult = false;
-
-    const activeSess = startSpeechRecognitionSession(
-      settingsRef.current.language,
-      {
-        onStart: () => {
-          updateAssistantState('listening');
-          triggerHaptic('medium');
-        },
-        onPartialResult: (partial) => {
-          setLiveTranscript(partial);
-        },
-        onFinalResult: (finalText) => {
-          gotFinalResult = true;
-          activeSessionRef.current = null;
-          submitCommandText(finalText);
-        },
-        onError: (friendlyMessage, code) => {
-          activeSessionRef.current = null;
-          if (code === 'aborted') {
-            updateAssistantState('idle');
-            return;
-          }
-          if (code === 'not-allowed' || code === 'service-not-allowed') {
-            if (engineMode === 'native' || engineMode === 'web-speech') {
-              setPermissionStatus('denied');
-            }
-            setContinuousListening(false);
-          }
-          setErrorMessage(friendlyMessage);
-          updateAssistantState('error');
-          triggerHaptic('error');
-          announce(friendlyMessage);
-          if (
-            continuousRef.current &&
-            code === 'no-speech' &&
-            appStateRef.current === 'active'
-          ) {
-            scheduleContinuousResume();
-          }
-        },
-        onEnd: () => {
-          activeSessionRef.current = null;
-          if (!gotFinalResult) {
-            if (assistantStateRef.current === 'listening') {
-              updateAssistantState('idle');
-            }
-            if (continuousRef.current && appStateRef.current === 'active') {
-              scheduleContinuousResume();
-            }
-          }
-        },
+  const startListening = useCallback(
+    async (fromContinuousLoop = false) => {
+      if (assistantStateRef.current === 'listening') {
+        stopListening();
+        return;
       }
-    );
 
-    if (!activeSess) {
-      updateAssistantState('error');
-      setContinuousListening(false);
-      return;
-    }
+      clearResumeTimer();
+      await stopSpeech();
+      activeSessionRef.current?.abort();
+      activeSessionRef.current = null;
+      setErrorMessage('');
+      setLiveTranscript('');
 
-    activeSessionRef.current = activeSess;
-  }, [
-    announce,
-    clearResumeTimer,
-    engineMode,
-    scheduleContinuousResume,
-    setContinuousListening,
-    stopListening,
-    submitCommandText,
-    triggerHaptic,
-    updateAssistantState,
-  ]);
+      // Skip repeated getUserMedia prompts once permission is already granted so Web Speech API keeps running cleanly
+      if (permissionStatusRef.current !== 'granted') {
+        updateAssistantState('requesting-permission');
+        const permResult = await requestMicrophonePermission();
+        setPermissionStatus(permResult.status);
+
+        if (permResult.status !== 'granted') {
+          const msg =
+            permResult.errorMessage ??
+            'Microphone permission is required to use voice commands.';
+          setErrorMessage(msg);
+          updateAssistantState('error');
+          setContinuousListening(false);
+          triggerHaptic('error');
+          announce(msg);
+          return;
+        }
+      }
+
+      let gotFinalResult = false;
+
+      const activeSess = startSpeechRecognitionSession(
+        settingsRef.current.language,
+        {
+          onStart: () => {
+            updateAssistantState('listening');
+            if (!fromContinuousLoop || awaitingWakeCommandRef.current) {
+              triggerHaptic('medium');
+            }
+          },
+          onPartialResult: (partial) => {
+            setLiveTranscript(partial);
+          },
+          onFinalResult: (finalText) => {
+            gotFinalResult = true;
+            activeSessionRef.current = null;
+            submitCommandText(finalText, { fromContinuousLoop });
+          },
+          onError: (friendlyMessage, code) => {
+            activeSessionRef.current = null;
+            if (code === 'aborted') {
+              updateAssistantState('idle');
+              if (continuousRef.current && appStateRef.current === 'active') {
+                scheduleContinuousResume();
+              }
+              return;
+            }
+            // In continuous passive/wake-word mode, silent timeouts simply resume waiting cleanly
+            if (
+              continuousRef.current &&
+              (code === 'no-speech' || code === 'speech-timeout') &&
+              appStateRef.current === 'active'
+            ) {
+              if (awaitingWakeCommandRef.current) {
+                awaitingWakeCommandRef.current = false;
+                setAwaitingWakeCommand(false);
+              }
+              updateAssistantState('idle');
+              scheduleContinuousResume();
+              return;
+            }
+            if (code === 'not-allowed' || code === 'service-not-allowed') {
+              if (engineMode === 'native' || engineMode === 'web-speech') {
+                setPermissionStatus('denied');
+              }
+              setContinuousListening(false);
+            }
+            setErrorMessage(friendlyMessage);
+            updateAssistantState('error');
+            triggerHaptic('error');
+            announce(friendlyMessage);
+          },
+          onEnd: () => {
+            activeSessionRef.current = null;
+            if (!gotFinalResult) {
+              if (assistantStateRef.current === 'listening') {
+                updateAssistantState('idle');
+              }
+              if (continuousRef.current && appStateRef.current === 'active') {
+                scheduleContinuousResume();
+              }
+            }
+          },
+        }
+      );
+
+      if (!activeSess) {
+        updateAssistantState('error');
+        setContinuousListening(false);
+        return;
+      }
+
+      activeSessionRef.current = activeSess;
+    },
+    [
+      announce,
+      clearResumeTimer,
+      engineMode,
+      scheduleContinuousResume,
+      setContinuousListening,
+      setPermissionStatus,
+      stopListening,
+      submitCommandText,
+      triggerHaptic,
+      updateAssistantState,
+    ]
+  );
 
   startListeningRef.current = startListening;
 
@@ -564,30 +646,55 @@ export function VoiceCommandProvider({
     return unsubSpeech;
   }, [clearResumeTimer, scheduleContinuousResume, updateAssistantState]);
 
-  const toggleContinuousListening = useCallback(() => {
+  const toggleContinuousListening = useCallback(async () => {
     const next = !continuousRef.current;
-    setContinuousListening(next);
     const lang = settingsRef.current.language;
+
+    if (next && permissionStatusRef.current !== 'granted') {
+      const permResult = await requestMicrophonePermission();
+      setPermissionStatus(permResult.status);
+      if (permResult.status !== 'granted') {
+        const err =
+          permResult.errorMessage ??
+          'Microphone permission is required for hands-free listening.';
+        setErrorMessage(err);
+        updateAssistantState('error');
+        triggerHaptic('error');
+        announce(err);
+        return;
+      }
+    }
+
+    setContinuousListening(next);
+    const wakeHint =
+      settingsRef.current.wakeWordEnabled ?? true
+        ? lang === 'kn'
+          ? ' ಪ್ರಾರಂಭಿಸಲು ಹೇ ವಿಷನ್‌ಮೇಟ್ ಎಂದು ಹೇಳಿ.'
+          : lang === 'hi'
+            ? ' शुरू करने के लिए हे विज़नमेट बोलें।'
+            : ' Say Hey VisionMate before any command.'
+        : '';
     const msg = next
       ? lang === 'kn'
-        ? 'ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆ ಆನ್ ಮಾಡಲಾಗಿದೆ.'
+        ? `ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆ ಆನ್ ಮಾಡಲಾಗಿದೆ.${wakeHint}`
         : lang === 'hi'
-          ? 'निरंतर हैंड्स-फ्री सुनना चालू हो गया है।'
-          : 'Continuous hands-free listening enabled.'
+          ? `निरंतर हैंड्स-फ्री सुनना चालू हो गया है।${wakeHint}`
+          : `Continuous hands-free listening enabled.${wakeHint}`
       : lang === 'kn'
         ? 'ನಿರಂತರ ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ಆಲಿಸುವಿಕೆ ಆಫ್ ಮಾಡಲಾಗಿದೆ.'
         : lang === 'hi'
           ? 'निरंतर हैंड्स-फ्री सुनना बंद कर दिया गया है।'
           : 'Continuous hands-free listening disabled.';
 
-    if (next) {
-      speakResponse(msg, lang, () => {
-        startListening().catch(() => {});
-      });
-    } else {
-      speakResponse(msg, lang);
-    }
-  }, [setContinuousListening, speakResponse, startListening]);
+    speakResponse(msg, lang);
+  }, [
+    announce,
+    setContinuousListening,
+    setPermissionStatus,
+    speakResponse,
+    triggerHaptic,
+    updateAssistantState,
+  ]);
 
   const confirmPendingAction = useCallback(async () => {
     const pending = pendingConfirmationRef.current;
@@ -657,6 +764,7 @@ export function VoiceCommandProvider({
       turns,
       currentScreen,
       continuousListening,
+      awaitingWakeCommand,
       setContinuousListening,
       toggleContinuousListening,
       pendingConfirmation,
@@ -674,6 +782,7 @@ export function VoiceCommandProvider({
     }),
     [
       assistantState,
+      awaitingWakeCommand,
       cancelPendingAction,
       clearTurns,
       confirmPendingAction,

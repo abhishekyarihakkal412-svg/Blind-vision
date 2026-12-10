@@ -24,6 +24,7 @@ export function GlobalVoiceBar() {
     errorMessage,
     lastSpokenFeedback,
     continuousListening,
+    awaitingWakeCommand,
     toggleContinuousListening,
     pendingConfirmation,
     confirmPendingAction,
@@ -69,13 +70,25 @@ export function GlobalVoiceBar() {
   };
 
   const lang = settings.language;
+  const wakeActive = continuousListening && (settings.wakeWordEnabled ?? true);
   const localizedStatus = {
-    listening:
-      lang === 'kn'
-        ? 'ಕೇಳಿಸಲಾಗುತ್ತಿದೆ... ದಯವಿಟ್ಟು ಮಾತನಾಡಿ'
+    listening: awaitingWakeCommand
+      ? lang === 'kn'
+        ? 'ಹೇಳಿ, ಕೇಳುತ್ತಿದ್ದೇನೆ...'
         : lang === 'hi'
-          ? 'सुन रहे हैं... कृपया बोलें'
-          : 'Listening... Speak a command',
+          ? 'हाँ, बोलिए... कमांड सुन रहे हैं'
+          : 'Awake! Speak your command...'
+      : wakeActive
+        ? lang === 'kn'
+          ? 'ಪ್ರಾರಂಭಿಸಲು "ಹೇ ವಿಷನ್‌ಮೇಟ್" ಎಂದು ಹೇಳಿ...'
+          : lang === 'hi'
+            ? 'शुरू करने के लिए "हे विज़नमेट" बोलें...'
+            : 'Listening for "Hey VisionMate"...'
+        : lang === 'kn'
+          ? 'ಕೇಳಿಸಲಾಗುತ್ತಿದೆ... ದಯವಿಟ್ಟು ಮಾತನಾಡಿ'
+          : lang === 'hi'
+            ? 'सुन रहे हैं... कृपया बोलें'
+            : 'Listening... Speak a command',
     processing:
       lang === 'kn'
         ? 'ಆಜ್ಞೆಯನ್ನು ಕಾರ್ಯಗತಗೊಳಿಸಲಾಗುತ್ತಿದೆ...'

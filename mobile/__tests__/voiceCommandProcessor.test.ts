@@ -1,5 +1,8 @@
 /// <reference types="jest" />
-import { processVoiceCommand } from '@/services/voiceCommandProcessor';
+import {
+  parseWakeWordUtterance,
+  processVoiceCommand,
+} from '@/services/voiceCommandProcessor';
 import { VoiceConversationContext } from '@/types';
 
 describe('processVoiceCommand & multilingual natural language NLU', () => {
@@ -211,5 +214,45 @@ describe('processVoiceCommand & multilingual natural language NLU', () => {
     expect(nearestAvail.intent).toBe('nav_find_place');
     expect(nearestAvail.params?.query).toBe('nearest_available');
     expect(processVoiceCommand('Repeat nearby places', 'en', 1).intent).toBe('nav_repeat_nearby');
+
+    const enableHandsFree = processVoiceCommand('Start continuous listening', 'en', 1);
+    expect(enableHandsFree.intent).toBe('toggle_continuous_listening');
+    expect(enableHandsFree.params?.enabled).toBe(true);
+
+    const disableHandsFree = processVoiceCommand('Stop continuous listening', 'en', 1);
+    expect(disableHandsFree.intent).toBe('toggle_continuous_listening');
+    expect(disableHandsFree.params?.enabled).toBe(false);
+
+    const wakeToggle = processVoiceCommand('Disable wake word', 'en', 1);
+    expect(wakeToggle.intent).toBe('toggle_wake_word');
+    expect(wakeToggle.params?.enabled).toBe(false);
+  });
+
+  it('detects Hey VisionMate / VisionMate wake words across English, Kannada, and Hindi', () => {
+    expect(parseWakeWordUtterance('Hey VisionMate')).toEqual({
+      detected: true,
+      wakePhrase: 'hey visionmate',
+      remainingCommand: '',
+    });
+    expect(parseWakeWordUtterance('Hey VisionMate, find nearby hospitals')).toEqual({
+      detected: true,
+      wakePhrase: 'hey visionmate',
+      remainingCommand: 'find nearby hospitals',
+    });
+    expect(parseWakeWordUtterance('VisionMate open settings')).toEqual({
+      detected: true,
+      wakePhrase: 'visionmate',
+      remainingCommand: 'open settings',
+    });
+    expect(parseWakeWordUtterance('ಹೇ ವಿಷನ್‌ಮೇಟ್').detected).toBe(true);
+    expect(parseWakeWordUtterance('हे विज़नमेट नजदीकी अस्पताल ले चलो')).toEqual({
+      detected: true,
+      wakePhrase: 'हे विज़नमेट',
+      remainingCommand: 'नजदीकी अस्पताल ले चलो',
+    });
+    expect(parseWakeWordUtterance('someone is talking nearby')).toEqual({
+      detected: false,
+      remainingCommand: '',
+    });
   });
 });

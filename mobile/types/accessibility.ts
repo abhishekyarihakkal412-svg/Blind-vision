@@ -19,6 +19,8 @@ export interface AccessibilitySettings {
   speechVolume?: number;
   hapticFeedbackEnabled: boolean;
   reduceMotion: boolean;
+  voiceFirstStartup?: boolean;
+  wakeWordEnabled?: boolean;
   language: SupportedLanguage;
 }
 

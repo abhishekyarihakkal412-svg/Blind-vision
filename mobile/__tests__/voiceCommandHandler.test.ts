@@ -15,6 +15,7 @@ function createMockEnv() {
   let settingsState = { ...DEFAULT_ACCESSIBILITY_SETTINGS };
   const createdTasks: string[] = [];
   let loggedOut = false;
+  let continuousEnabled = false;
 
   const deps: VoiceHandlerDependencies = {
     registry,
@@ -27,6 +28,9 @@ function createMockEnv() {
     canGoBack: () => canGoBackValue,
     updateSettings: async (patch) => {
       settingsState = { ...settingsState, ...patch };
+    },
+    setContinuousListening: (enabled) => {
+      continuousEnabled = enabled;
     },
     createWorkTask: async (title) => {
       createdTasks.push(title);
@@ -47,6 +51,7 @@ function createMockEnv() {
     getSettings: () => settingsState,
     getCreatedTasks: () => createdTasks,
     isLoggedOut: () => loggedOut,
+    isContinuousEnabled: () => continuousEnabled,
   };
 }
 
@@ -767,5 +772,41 @@ describe('VoiceCommandHandler end-to-end 12 action scenarios', () => {
     expect(readRequested).toBe('email');
 
     unregister();
+
+    const startLoopRes = await handleVoiceCommand({
+      rawText: 'Enable hands free mode',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(startLoopRes.executed).toBe(true);
+    expect(env.isContinuousEnabled()).toBe(true);
+
+    const stopLoopRes = await handleVoiceCommand({
+      rawText: 'Stop continuous listening',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(stopLoopRes.executed).toBe(true);
+    expect(env.isContinuousEnabled()).toBe(false);
+
+    // Wake-word prefixed command strips "Hey VisionMate" and navigates cleanly
+    const wakePrefixed = await handleVoiceCommand({
+      rawText: 'Hey VisionMate, open settings',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(wakePrefixed.navigatedTo).toBe('/accessibility-settings');
   });
 });

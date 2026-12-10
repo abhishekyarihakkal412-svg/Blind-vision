@@ -27,7 +27,7 @@ export function SplashScreen() {
     if (!hasCompletedOnboarding) {
       router.replace('/onboarding');
     } else if (session) {
-      router.replace('/dashboard');
+      router.replace(settings.voiceFirstStartup ? '/voice-assistant' : '/dashboard');
     } else {
       router.replace('/login');
     }

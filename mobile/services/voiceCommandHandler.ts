@@ -14,7 +14,7 @@ import {
   VoiceRouteTarget,
   VoiceTurn,
 } from '@/types';
-import { localizedText, processVoiceCommand } from './voiceCommandProcessor';
+import { localizedText, parseWakeWordUtterance, processVoiceCommand } from './voiceCommandProcessor';
 import type { BackendCommandResponse } from './assistantService';
 
 export const ALLOWED_VOICE_ROUTES: readonly VoiceRouteTarget[] = [
@@ -462,6 +462,7 @@ export interface VoiceHandlerDependencies {
   goBack: () => void;
   canGoBack: () => boolean;
   updateSettings: (patch: Partial<AccessibilitySettings>) => Promise<void>;
+  setContinuousListening?: (enabled: boolean) => void;
   createWorkTask: (title: string) => Promise<void>;
   logout: () => Promise<void>;
   parseRemoteCommand?: (params: {
@@ -887,6 +888,24 @@ function mapRemoteToValidatedCommand(
         responseText: remote.response_text,
         action: { type: 'set_high_contrast', enabled: Boolean(params.enabled ?? true) },
       };
+    case 'toggle_continuous_listening':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: {
+          type: 'set_continuous_listening',
+          enabled: Boolean(params.enabled ?? true),
+        },
+      };
+    case 'toggle_wake_word':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: {
+          type: 'set_wake_word',
+          enabled: Boolean(params.enabled ?? true),
+        },
+      };
     case 'explain_current_screen':
       return {
         intent,
@@ -941,7 +960,12 @@ export async function handleVoiceCommand(
   } = input;
 
   const registry = deps.registry ?? defaultScreenActionRegistry;
-  const cleaned = rawText.trim();
+  const rawTrimmed = rawText.trim();
+  const wakePrefix = parseWakeWordUtterance(rawTrimmed);
+  const cleaned =
+    wakePrefix.detected && wakePrefix.remainingCommand
+      ? wakePrefix.remainingCommand
+      : rawTrimmed;
   const hasAnyPendingConfirmation = Boolean(
     pendingConfirmation ||
       (currentScreen === 'navigation' &&
@@ -1911,6 +1935,60 @@ export async function handleVoiceCommand(
         return {
           intent: 'change_speech_volume',
           spokenText: 'Failed to update speech volume.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+    }
+
+    case 'set_continuous_listening': {
+      if (!deps.setContinuousListening) {
+        return {
+          intent: 'toggle_continuous_listening',
+          spokenText: localizedText(
+            responseLanguage,
+            'Hands-free continuous listening control is not available here.',
+            'ನಿರಂತರ ಆಲಿಸುವಿಕೆ ನಿಯಂತ್ರಣ ಇಲ್ಲಿ ಲಭ್ಯವಿಲ್ಲ.',
+            'निरंतर सुनने का नियंत्रण यहाँ उपलब्ध नहीं है।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      deps.setContinuousListening(command.action.enabled);
+      return {
+        intent: 'toggle_continuous_listening',
+        spokenText: command.responseText,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'set_wake_word': {
+      try {
+        await deps.updateSettings({ wakeWordEnabled: command.action.enabled });
+        return {
+          intent: 'toggle_wake_word',
+          spokenText: command.responseText,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: true,
+        };
+      } catch {
+        return {
+          intent: 'toggle_wake_word',
+          spokenText: 'Failed to update wake word setting.',
           responseLanguage,
           conversationId: activeConversationId,
           pendingConfirmation: null,
