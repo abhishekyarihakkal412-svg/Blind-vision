@@ -1,11 +1,17 @@
 """MongoDB client lifecycle and collection accessors with local in-memory fallback."""
 
+import asyncio
+import importlib.metadata
 import logging
+import socket
+import ssl
+import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 import certifi
+import dns.resolver
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from .config import get_settings
@@ -18,6 +24,7 @@ _database: Optional[AsyncIOMotorDatabase] = None
 _is_override: bool = False
 _mongo_connected: bool = False
 _last_db_error: Optional[str] = None
+_last_db_diagnostics: Optional[Dict[str, Any]] = None
 
 
 def _sanitize_mongo_target(uri: str) -> str:
@@ -31,14 +38,72 @@ def _sanitize_mongo_target(uri: str) -> str:
         return "mongodb://unknown-host"
 
 
+def _run_atlas_diagnostics(uri: str) -> Dict[str, Any]:
+    """Run safe DNS SRV/TXT, TCP 27017, and TLS handshake diagnostics without secrets."""
+    ca_path = certifi.where()
+    diag: Dict[str, Any] = {
+        "python": sys.version.split()[0],
+        "openssl": ssl.OPENSSL_VERSION,
+        "pymongo": importlib.metadata.version("pymongo"),
+        "certifi_ca_exists": Path(ca_path).exists(),
+        "target": _sanitize_mongo_target(uri),
+    }
+    try:
+        parsed = urlparse(uri)
+        host = parsed.hostname or ""
+        if not host:
+            diag["dns_error"] = "Missing hostname in MONGODB_URI."
+            return diag
+
+        shard_host = host
+        shard_port = parsed.port or 27017
+
+        if parsed.scheme == "mongodb+srv":
+            try:
+                srv_answers = dns.resolver.resolve(f"_mongodb._tcp.{host}", "SRV", lifetime=4.0)
+                shards: List[str] = [
+                    f"{str(r.target).rstrip('.')}:{r.port}" for r in srv_answers
+                ]
+                diag["srv_targets"] = shards
+                if srv_answers:
+                    first = list(srv_answers)[0]
+                    shard_host = str(first.target).rstrip(".")
+                    shard_port = int(first.port)
+            except Exception as exc:
+                diag["srv_error"] = f"{type(exc).__name__}: {exc}"
+                return diag
+
+            try:
+                txt_answers = dns.resolver.resolve(host, "TXT", lifetime=4.0)
+                diag["txt_records_count"] = len(txt_answers)
+            except Exception as exc:
+                diag["txt_error"] = f"{type(exc).__name__}: {exc}"
+
+        try:
+            with socket.create_connection((shard_host, shard_port), timeout=5.0) as raw_sock:
+                diag["tcp_connect"] = f"ok ({shard_host}:{shard_port})"
+                ctx = ssl.create_default_context(cafile=ca_path)
+                try:
+                    with ctx.wrap_socket(raw_sock, server_hostname=shard_host) as tls_sock:
+                        diag["tls_handshake"] = f"ok ({tls_sock.version()})"
+                except Exception as tls_exc:
+                    diag["tls_handshake"] = f"failed ({type(tls_exc).__name__}: {tls_exc})"
+        except Exception as tcp_exc:
+            diag["tcp_connect"] = f"failed ({type(tcp_exc).__name__}: {tcp_exc})"
+    except Exception as exc:
+        diag["diagnostic_error"] = f"{type(exc).__name__}: {exc}"
+
+    return diag
+
+
 async def connect_to_mongo() -> None:
     """Initialize Motor MongoDB client. Uses local fallback only in non-production."""
-    global _client, _database, _mongo_connected, _last_db_error
+    global _client, _database, _mongo_connected, _last_db_error, _last_db_diagnostics
     if _is_override and _database is not None:
         return
 
     settings = get_settings()
-    uri = settings.mongodb_uri.strip()
+    uri = settings.mongodb_uri.strip().strip('"').strip("'")
     is_production = settings.app_env.strip().lower() == "production"
     is_atlas_or_srv = uri.startswith("mongodb+srv://") or ".mongodb.net" in uri
     safe_target = _sanitize_mongo_target(uri)
@@ -71,16 +136,22 @@ async def connect_to_mongo() -> None:
         _database = db
         _mongo_connected = True
         _last_db_error = None
+        _last_db_diagnostics = None
     except Exception as exc:
         client.close()
         _client = None
         _mongo_connected = False
         safe_err = f"MongoDB connection failed for {safe_target} ({type(exc).__name__}: {exc})."
         _last_db_error = safe_err
+        if is_atlas_or_srv or is_production:
+            _last_db_diagnostics = await asyncio.to_thread(_run_atlas_diagnostics, uri)
+            logger.error("MongoDB Atlas diagnostics: %s", _last_db_diagnostics)
+        else:
+            _last_db_diagnostics = None
         if is_production:
             _database = None
             logger.error(
-                "%s Refusing local file fallback in production. Check MongoDB Atlas Network Access IP allowlist (e.g. Render outbound IPs or 0.0.0.0/0), mongodb+srv:// hostname, and database credentials.",
+                "%s Refusing local file fallback in production.",
                 safe_err,
             )
             return
@@ -98,7 +169,7 @@ async def connect_to_mongo() -> None:
 
 async def close_mongo_connection() -> None:
     """Close the Motor MongoDB client cleanly on shutdown."""
-    global _client, _database, _mongo_connected, _last_db_error
+    global _client, _database, _mongo_connected, _last_db_error, _last_db_diagnostics
     if _is_override:
         return
     if _client is not None:
@@ -107,6 +178,7 @@ async def close_mongo_connection() -> None:
     _database = None
     _mongo_connected = False
     _last_db_error = None
+    _last_db_diagnostics = None
 
 
 def is_mongo_connected() -> bool:
@@ -117,6 +189,11 @@ def is_mongo_connected() -> bool:
 def get_last_db_error() -> Optional[str]:
     """Return the last sanitized database connection error, if any."""
     return _last_db_error
+
+
+def get_last_db_diagnostics() -> Optional[Dict[str, Any]]:
+    """Return safe runtime DNS/TCP/TLS diagnostics when database connection fails."""
+    return _last_db_diagnostics
 
 
 def get_database() -> AsyncIOMotorDatabase:

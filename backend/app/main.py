@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.database import (
     close_mongo_connection,
     connect_to_mongo,
+    get_last_db_diagnostics,
     get_last_db_error,
     is_mongo_connected,
 )
@@ -75,8 +76,11 @@ def create_app() -> FastAPI:
             "tesseract_available": is_tesseract_available(),
         }
         db_err = get_last_db_error()
+        db_diag = get_last_db_diagnostics()
         if not is_mongo_connected() and db_err:
             payload["database_error"] = db_err
+        if not is_mongo_connected() and db_diag:
+            payload["database_diagnostics"] = db_diag
         return payload
 
     return app
