@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.database import (
     close_mongo_connection,
     connect_to_mongo,
+    get_last_db_error,
     is_mongo_connected,
 )
 from app.services.gemini_service import is_gemini_configured
@@ -66,13 +67,17 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["Health"])
     async def health_check() -> dict:
-        return {
+        payload = {
             "status": "ok",
             "service": settings.app_name,
             "mongodb_connected": is_mongo_connected(),
             "gemini_configured": is_gemini_configured(),
             "tesseract_available": is_tesseract_available(),
         }
+        db_err = get_last_db_error()
+        if not is_mongo_connected() and db_err:
+            payload["database_error"] = db_err
+        return payload
 
     return app
 

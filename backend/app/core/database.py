@@ -2,8 +2,10 @@
 
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
+import certifi
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from .config import get_settings
@@ -15,21 +17,43 @@ _client: Optional[AsyncIOMotorClient] = None
 _database: Optional[AsyncIOMotorDatabase] = None
 _is_override: bool = False
 _mongo_connected: bool = False
+_last_db_error: Optional[str] = None
+
+
+def _sanitize_mongo_target(uri: str) -> str:
+    """Return only scheme and hostname without credentials or query parameters."""
+    try:
+        parsed = urlparse(uri)
+        scheme = parsed.scheme or "mongodb"
+        host = parsed.hostname or "unknown-host"
+        return f"{scheme}://{host}"
+    except Exception:
+        return "mongodb://unknown-host"
 
 
 async def connect_to_mongo() -> None:
-    """Initialize Motor MongoDB client, or fall back to in-memory storage if unreachable."""
-    global _client, _database, _mongo_connected
+    """Initialize Motor MongoDB client. Uses local fallback only in non-production."""
+    global _client, _database, _mongo_connected, _last_db_error
     if _is_override and _database is not None:
         return
 
     settings = get_settings()
-    client = AsyncIOMotorClient(
-        settings.mongodb_uri,
-        serverSelectionTimeoutMS=2000,
-        connectTimeoutMS=2000,
-        socketTimeoutMS=4000,
-    )
+    uri = settings.mongodb_uri.strip()
+    is_production = settings.app_env.strip().lower() == "production"
+    is_atlas_or_srv = uri.startswith("mongodb+srv://") or ".mongodb.net" in uri
+    safe_target = _sanitize_mongo_target(uri)
+
+    client_kwargs: Dict[str, Any] = {
+        "serverSelectionTimeoutMS": 10000 if (is_production or is_atlas_or_srv) else 2500,
+        "connectTimeoutMS": 10000 if (is_production or is_atlas_or_srv) else 2500,
+        "socketTimeoutMS": 20000 if (is_production or is_atlas_or_srv) else 5000,
+    }
+    if is_atlas_or_srv:
+        # Enforce strict TLS verification using certifi CA bundle
+        client_kwargs["tls"] = True
+        client_kwargs["tlsCAFile"] = certifi.where()
+
+    client = AsyncIOMotorClient(uri, **client_kwargs)
     db = client[settings.mongodb_db_name]
 
     try:
@@ -46,25 +70,35 @@ async def connect_to_mongo() -> None:
         _client = client
         _database = db
         _mongo_connected = True
+        _last_db_error = None
     except Exception as exc:
         client.close()
         _client = None
+        _mongo_connected = False
+        safe_err = f"MongoDB connection failed for {safe_target} ({type(exc).__name__}: {exc})."
+        _last_db_error = safe_err
+        if is_production:
+            _database = None
+            logger.error(
+                "%s Refusing local file fallback in production. Check MongoDB Atlas Network Access IP allowlist (e.g. Render outbound IPs or 0.0.0.0/0), mongodb+srv:// hostname, and database credentials.",
+                safe_err,
+            )
+            return
+
         fallback_path = (
             Path(__file__).resolve().parents[2] / "data" / "local_dev_db.json"
         )
         _database = InMemoryDatabase(persist_path=fallback_path)  # type: ignore[assignment]
-        _mongo_connected = False
         logger.warning(
-            "MongoDB not reachable at %s (%s). Using persistent local fallback store at %s.",
-            settings.mongodb_uri,
-            exc,
+            "%s Using persistent local fallback store at %s.",
+            safe_err,
             fallback_path,
         )
 
 
 async def close_mongo_connection() -> None:
     """Close the Motor MongoDB client cleanly on shutdown."""
-    global _client, _database, _mongo_connected
+    global _client, _database, _mongo_connected, _last_db_error
     if _is_override:
         return
     if _client is not None:
@@ -72,6 +106,7 @@ async def close_mongo_connection() -> None:
     _client = None
     _database = None
     _mongo_connected = False
+    _last_db_error = None
 
 
 def is_mongo_connected() -> bool:
@@ -79,10 +114,18 @@ def is_mongo_connected() -> bool:
     return _mongo_connected
 
 
+def get_last_db_error() -> Optional[str]:
+    """Return the last sanitized database connection error, if any."""
+    return _last_db_error
+
+
 def get_database() -> AsyncIOMotorDatabase:
     """Return the active database instance."""
     if _database is None:
-        raise RuntimeError("Database has not been initialized.")
+        raise RuntimeError(
+            _last_db_error
+            or "Database connection is unavailable in production."
+        )
     return _database
 
 

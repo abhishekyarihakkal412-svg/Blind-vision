@@ -15,8 +15,14 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_db() -> AsyncIOMotorDatabase:
-    """Return the active MongoDB database instance."""
-    return get_database()
+    """Return the active MongoDB database instance, or raise HTTP 503 if unavailable."""
+    try:
+        return get_database()
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
 
 
 async def get_current_user(

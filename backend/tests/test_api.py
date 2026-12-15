@@ -1177,3 +1177,44 @@ async def test_smart_navigation_50km_strict_radius_and_exclusion(
         == "I couldn't find any matching places within 50 kilometres of your current location."
     )
 
+
+@pytest.mark.anyio
+async def test_production_mode_refuses_local_db_fallback_and_returns_503():
+    from app.core import database as db_mod
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    orig_env = settings.app_env
+    orig_uri = settings.mongodb_uri
+    try:
+        db_mod.set_database_override(None)
+        settings.app_env = "production"
+        settings.mongodb_uri = "mongodb://127.0.0.1:27999"
+        await db_mod.connect_to_mongo()
+        assert db_mod.is_mongo_connected() is False
+        assert db_mod.get_last_db_error() is not None
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as raw_client:
+            h_res = await raw_client.get("/health")
+            assert h_res.status_code == 200
+            assert h_res.json()["mongodb_connected"] is False
+            assert "database_error" in h_res.json()
+
+            reg_res = await raw_client.post(
+                "/api/auth/register",
+                json={
+                    "full_name": "Prod Fail Test",
+                    "email": "prodfail@example.com",
+                    "password": "Password123!",
+                    "preferred_language": "en",
+                },
+            )
+            assert reg_res.status_code == 503
+    finally:
+        settings.app_env = orig_env
+        settings.mongodb_uri = orig_uri
+        db_mod.set_database_override(None)
+
