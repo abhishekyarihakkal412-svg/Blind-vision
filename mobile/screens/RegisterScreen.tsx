@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands } from '@/hooks';
+import { safeGoBack } from '@/services';
 import {
   AccessibleButton,
   AccessibleInput,
@@ -34,6 +35,12 @@ export function RegisterScreen() {
   const [preferredLanguage, setPreferredLanguage] = useState(settings.language);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    announce(
+      'Create Account screen. Fill in your full name, email, password, and preferred language, or use Guest demo mode.'
+    );
+  }, [announce]);
 
   useEffect(() => {
     return registerScreenActions('register', {
@@ -95,7 +102,7 @@ export function RegisterScreen() {
           variant="outline"
           icon="arrow-back"
           fullWidth={false}
-          onPress={() => router.back()}
+          onPress={() => safeGoBack('/login', '/register')}
           style={styles.backButton}
         />
 

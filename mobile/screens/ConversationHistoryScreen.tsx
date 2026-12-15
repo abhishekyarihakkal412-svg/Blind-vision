@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useConversationHistory, useVoiceCommands } from '@/hooks';
+import { safeGoBack } from '@/services';
 import type { HistoryFilter } from '@/hooks/useConversationHistory';
 import {
   AccessibleButton,
@@ -78,7 +79,7 @@ export function ConversationHistoryScreen() {
           fullWidth={false}
           onPress={() => {
             stopAudio();
-            router.back();
+            safeGoBack('/dashboard', '/conversation-history');
           }}
           style={styles.compactBtn}
         />

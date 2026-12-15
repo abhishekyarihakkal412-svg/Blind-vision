@@ -4,12 +4,14 @@ import {
   buildSimulatedWalkingRoute,
   calculateBearingDegrees,
   distanceToPolylineMeters,
+  filterAndSortPlacesWithinRadius,
   formatCompassOrientationCue,
   formatDistanceSpoken,
   formatDurationSpoken,
   haversineDistanceMeters,
   inferCategoryAndQueryFromSpeech,
   isValidCoordinatePair,
+  MAX_SEARCH_RADIUS_METERS,
   searchNavigationPlaces,
 } from '@/services/navigationService';
 
@@ -87,7 +89,8 @@ describe('Smart Voice Navigation service and spatial safety helpers', () => {
     expect(route.steps.length).toBeGreaterThanOrEqual(3);
     expect(route.totalDistanceMeters).toBeGreaterThan(100);
     expect(route.safetyDisclaimer.toLowerCase()).toContain('white cane');
-    expect(route.safetyDisclaimer.toLowerCase()).toContain('safe road crossing');
+    expect(route.safetyDisclaimer.toLowerCase()).toContain('safe to cross');
+    expect(route.safetyDisclaimer.toLowerCase()).toContain('orientation and mobility');
   });
 
   it('formats spoken distances and walking times in English, Kannada, and Hindi', () => {
@@ -199,5 +202,81 @@ describe('Smart Voice Navigation service and spatial safety helpers', () => {
         process.env.EXPO_PUBLIC_API_URL = prevApi;
       }
     }
+  });
+
+  it('strictly excludes places beyond 50 km, deduplicates, sorts nearest-first, and parses 50km category queries', () => {
+    const originLat = 15.3647;
+    const originLng = 75.124;
+
+    const filtered = filterAndSortPlacesWithinRadius(
+      [
+        {
+          id: 'p_55km',
+          name: 'Hospital 55km',
+          category: 'hospital',
+          address: 'Too Far',
+          latitude: originLat + 0.5, // ~55.6 km
+          longitude: originLng,
+          distanceMeters: 100, // deliberately wrong API distance; must be recomputed
+        },
+        {
+          id: 'p_35km',
+          name: 'Railway Station 35km',
+          category: 'railway_station',
+          address: '35km Town',
+          latitude: originLat + 0.31, // ~34.5 km
+          longitude: originLng,
+          distanceMeters: 34500,
+        },
+        {
+          id: 'p_2km',
+          name: 'City Hospital 2km',
+          category: 'hospital',
+          address: 'Main Road',
+          latitude: originLat + 0.018, // ~2.0 km
+          longitude: originLng,
+          distanceMeters: 2000,
+        },
+        {
+          id: 'p_2km_dup',
+          name: 'City Hospital 2km',
+          category: 'hospital',
+          address: 'Main Road',
+          latitude: originLat + 0.018,
+          longitude: originLng,
+          distanceMeters: 2000,
+        },
+      ],
+      originLat,
+      originLng,
+      MAX_SEARCH_RADIUS_METERS
+    );
+
+    expect(filtered.map((p) => p.name)).toEqual([
+      'City Hospital 2km',
+      'Railway Station 35km',
+    ]);
+    expect(filtered.every((p) => p.distanceMeters <= 50000)).toBe(true);
+
+    expect(inferCategoryAndQueryFromSpeech('Find restaurants within 50 kilometres')).toEqual({
+      category: 'restaurant',
+      cleanedQuery: '',
+    });
+    expect(inferCategoryAndQueryFromSpeech('Show nearby police stations')).toEqual({
+      category: 'police_station',
+      cleanedQuery: '',
+    });
+    expect(inferCategoryAndQueryFromSpeech('Find nearby banks')).toEqual({
+      category: 'bank',
+      cleanedQuery: '',
+    });
+    expect(inferCategoryAndQueryFromSpeech('Find nearby hotels')).toEqual({
+      category: 'hotel',
+      cleanedQuery: '',
+    });
+    expect(inferCategoryAndQueryFromSpeech('Find nearby petrol stations')).toEqual({
+      category: 'petrol_station',
+      cleanedQuery: '',
+    });
   });
 });

@@ -20,6 +20,7 @@ interface BackendPlace {
   latitude: number;
   longitude: number;
   distance_meters?: number;
+  open_now?: boolean | null;
 }
 
 interface BackendSearchResponse {
@@ -55,6 +56,8 @@ interface BackendRouteResponse {
   gps_uncertainty_note: string;
 }
 
+export const MAX_SEARCH_RADIUS_METERS = 50000;
+
 export const PLACE_CATEGORIES: {
   id: PlaceCategory;
   label: string;
@@ -68,16 +71,25 @@ export const PLACE_CATEGORIES: {
     | 'train-outline'
     | 'restaurant-outline'
     | 'cart-outline'
-    | 'business-outline';
+    | 'business-outline'
+    | 'bed-outline'
+    | 'cash-outline'
+    | 'car-outline'
+    | 'shield-outline';
 }[] = [
   { id: 'hospital', label: 'Hospital', icon: 'medkit-outline' },
+  { id: 'clinic', label: 'Clinic', icon: 'medkit-outline' },
   { id: 'pharmacy', label: 'Pharmacy', icon: 'medical-outline' },
+  { id: 'restaurant', label: 'Restaurant', icon: 'restaurant-outline' },
+  { id: 'hotel', label: 'Hotel', icon: 'bed-outline' },
   { id: 'atm', label: 'ATM', icon: 'card-outline' },
-  { id: 'college', label: 'College', icon: 'school-outline' },
+  { id: 'bank', label: 'Bank', icon: 'cash-outline' },
   { id: 'bus_stop', label: 'Bus Stop', icon: 'bus-outline' },
   { id: 'railway_station', label: 'Railway', icon: 'train-outline' },
-  { id: 'restaurant', label: 'Restaurant', icon: 'restaurant-outline' },
   { id: 'shopping_centre', label: 'Shopping', icon: 'cart-outline' },
+  { id: 'petrol_station', label: 'Petrol', icon: 'car-outline' },
+  { id: 'police_station', label: 'Police', icon: 'shield-outline' },
+  { id: 'college', label: 'College', icon: 'school-outline' },
   { id: 'public_place', label: 'Public Place', icon: 'business-outline' },
 ];
 
@@ -150,11 +162,18 @@ export function inferCategoryAndQueryFromSpeech(rawQuery: string): {
   category: PlaceCategory;
   cleanedQuery: string;
 } {
-  const lower = rawQuery.trim().toLowerCase();
+  const normalizedRaw = rawQuery
+    .replace(/\bwithin\s+\d+\s*(?:kilometres|kilometers|km|metres|meters|m)\b/gi, '')
+    .replace(/\b(?:near me|around me|closest to me|nearest to me)\b/gi, '')
+    .trim();
+  const lower = normalizedRaw.toLowerCase();
   const isGenericNearest =
-    /^(?:the\s+)?(?:nearest|nearby|closest|a|any)\s+/.test(lower) ||
+    /^(?:the\s+)?(?:nearest|nearby|closest|a|any|which)\s+/.test(lower) ||
     /^(?:my\s+)/.test(lower) ||
-    /\b(?:nearby|nearest)\b/.test(lower);
+    /\b(?:nearby|nearest|closest)\b/.test(lower) ||
+    /^(?:(?:find|show|get|locate|search(?:\s+for)?)\s+)?(?:hospitals|clinics|pharmacies|restaurants|hotels|atms|banks|bus stops|bus stations|railway stations|shopping centres|petrol stations|police stations|colleges)$/i.test(
+      lower
+    );
 
   if (
     /\b(nearest available place|closest available place|nearest place|closest place|available place)\b/.test(
@@ -188,12 +207,58 @@ export function inferCategoryAndQueryFromSpeech(rawQuery: string): {
     };
   }
   if (
-    /\b(hospitals|hospital|clinic|medical|doctors|doctor)\b/.test(lower) ||
+    /\b(clinics|clinic)\b/.test(lower) ||
+    /(ಕ್ಲಿನಿಕ್|क्लिनिक)/.test(lower)
+  ) {
+    return {
+      category: 'clinic',
+      cleanedQuery:
+        isGenericNearest || /(ಕ್ಲಿನಿಕ್|क्लिनिक)/.test(lower)
+          ? ''
+          : normalizedRaw,
+    };
+  }
+  if (
+    /\b(hospitals|hospital|medical|doctors|doctor)\b/.test(lower) ||
     /(ಆಸ್ಪತ್ರೆ|ಅಸ್ಪತ್ರೆ|अस्पताल)/.test(lower)
   ) {
     return {
       category: 'hospital',
-      cleanedQuery: isGenericNearest || /(ಹತ್ತಿರದ|ಆಸ್ಪತ್ರೆ|नजदीकी|अस्पताल)/.test(lower) ? '' : rawQuery.trim(),
+      cleanedQuery:
+        isGenericNearest || /(ಹತ್ತಿರದ|ಆಸ್ಪತ್ರೆ|नजदीकी|अस्पताल)/.test(lower)
+          ? ''
+          : normalizedRaw,
+    };
+  }
+  if (
+    /\b(police stations|police station|police)\b/.test(lower) ||
+    /(ಪೊಲೀಸ್|पुलिस)/.test(lower)
+  ) {
+    return {
+      category: 'police_station',
+      cleanedQuery:
+        isGenericNearest || /(ಪೊಲೀಸ್|पुलिस)/.test(lower) ? '' : normalizedRaw,
+    };
+  }
+  if (
+    /\b(petrol stations|petrol station|petrol pump|gas station|fuel)\b/.test(lower)
+  ) {
+    return {
+      category: 'petrol_station',
+      cleanedQuery: isGenericNearest ? '' : normalizedRaw,
+    };
+  }
+  if (/\b(banks|bank)\b/.test(lower) || /(ಬ್ಯಾಂಕ್|बैंक)/.test(lower)) {
+    return {
+      category: 'bank',
+      cleanedQuery:
+        isGenericNearest || /(ಬ್ಯಾಂಕ್|बैंक)/.test(lower) ? '' : normalizedRaw,
+    };
+  }
+  if (/\b(hotels|hotel|lodge)\b/.test(lower)) {
+    return {
+      category: 'hotel',
+      cleanedQuery: isGenericNearest ? '' : normalizedRaw,
     };
   }
   if (
@@ -562,7 +627,7 @@ export function buildSimulatedWalkingRoute(
       [destLat, destLng],
     ],
     safetyDisclaimer:
-      'Safety reminder: Assistive GPS guidance only. It does not detect obstacles or traffic and never confirms safe road crossings. Always use your white cane or guide dog.',
+      'GPS guidance cannot detect obstacles, curbs, stairs, holes, or moving vehicles. It cannot determine whether a road is safe to cross. Always use a white cane, guide dog, or professional Orientation and Mobility skills. VisionMate navigation is an additional aid and does not replace established mobility techniques.',
     gpsUncertaintyNote:
       'GPS accuracy varies by 5 to 30 meters outdoors. Verify your surroundings carefully.',
   };
@@ -596,7 +661,7 @@ export async function searchNavigationPlaces(params: {
     );
   }
 
-  const initialRadius = params.radiusMeters ?? 500;
+  const initialRadius = Math.min(params.radiusMeters ?? 500, MAX_SEARCH_RADIUS_METERS);
   const apiBaseUrl = getApiBaseUrl();
   if (!apiBaseUrl) {
     const allSim = buildSimulatedPlaces(
@@ -604,9 +669,14 @@ export async function searchNavigationPlaces(params: {
       params.longitude,
       params.category
     );
-    for (const r of [500, 1000, 2000]) {
+    for (const r of [500, 2000, 10000, MAX_SEARCH_RADIUS_METERS]) {
       if (r < initialRadius) continue;
-      const within = allSim.filter((p) => p.distanceMeters <= r);
+      const within = filterAndSortPlacesWithinRadius(
+        allSim,
+        params.latitude,
+        params.longitude,
+        r
+      );
       if (within.length > 0) {
         return {
           places: within,
@@ -621,10 +691,11 @@ export async function searchNavigationPlaces(params: {
     return {
       places: [],
       provider: 'simulated-offline',
-      searchRadiusMeters: 2000,
+      searchRadiusMeters: MAX_SEARCH_RADIUS_METERS,
       expandedRadius: true,
       needsClarification: true,
-      clarificationMessage: 'No simulated nearby places found within 2 kilometers.',
+      clarificationMessage:
+        "I couldn't find any matching places within 50 kilometres of your current location.",
       language: params.language,
     };
   }
@@ -656,27 +727,27 @@ export async function searchNavigationPlaces(params: {
   }
 
   const data = (await res.json()) as BackendSearchResponse;
-  const usedRadius = data.search_radius_meters ?? 2000;
+  const usedRadius = Math.min(
+    data.search_radius_meters ?? MAX_SEARCH_RADIUS_METERS,
+    MAX_SEARCH_RADIUS_METERS
+  );
 
-  // Always recompute exact haversine distance from current GPS, reject out-of-radius items, and sort nearest first
-  const verifiedPlaces = data.places
-    .filter((p) => isValidCoordinatePair(p.latitude, p.longitude))
-    .map((p) => ({
+  // Strictly recompute Haversine distance, reject anything beyond 50 km, deduplicate, and sort nearest first
+  const verifiedPlaces = filterAndSortPlacesWithinRadius(
+    data.places.map((p) => ({
       id: p.id,
       name: p.name,
       category: p.category ?? params.category,
       address: p.address,
       latitude: p.latitude,
       longitude: p.longitude,
-      distanceMeters: haversineDistanceMeters(
-        params.latitude,
-        params.longitude,
-        p.latitude,
-        p.longitude
-      ),
-    }))
-    .filter((p) => p.distanceMeters <= Math.max(usedRadius, 2000))
-    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+      distanceMeters: p.distance_meters ?? 0,
+      openNow: p.open_now ?? null,
+    })),
+    params.latitude,
+    params.longitude,
+    usedRadius
+  );
 
   return {
     places: verifiedPlaces,
@@ -685,12 +756,52 @@ export async function searchNavigationPlaces(params: {
     expandedRadius: Boolean(data.expanded_radius),
     needsClarification: Boolean(data.needs_clarification) || verifiedPlaces.length === 0,
     clarificationMessage:
-      data.clarification_message ??
-      (verifiedPlaces.length === 0
-        ? 'No nearby places found within 2 kilometers of your current location.'
-        : undefined),
+      verifiedPlaces.length === 0
+        ? "I couldn't find any matching places within 50 kilometres of your current location."
+        : data.clarification_message ?? undefined,
     language: params.language,
   };
+}
+
+/**
+ * Recomputes exact Haversine distance from (originLat, originLng), strictly excludes
+ * any place outside min(maxRadiusMeters, 50 km), deduplicates, and sorts nearest-first.
+ */
+export function filterAndSortPlacesWithinRadius(
+  places: NavigationPlace[],
+  originLat: number,
+  originLng: number,
+  maxRadiusMeters: number = MAX_SEARCH_RADIUS_METERS
+): NavigationPlace[] {
+  const effectiveMax = Math.min(maxRadiusMeters, MAX_SEARCH_RADIUS_METERS);
+  const seen = new Set<string>();
+  const valid: NavigationPlace[] = [];
+
+  for (const p of places) {
+    if (!isValidCoordinatePair(p.latitude, p.longitude)) {
+      continue;
+    }
+    const dist = haversineDistanceMeters(
+      originLat,
+      originLng,
+      p.latitude,
+      p.longitude
+    );
+    if (dist > effectiveMax || dist > MAX_SEARCH_RADIUS_METERS) {
+      continue;
+    }
+    const dedupeKey = `${p.name.trim().toLowerCase()}|${p.latitude.toFixed(4)}|${p.longitude.toFixed(4)}`;
+    if (seen.has(dedupeKey)) {
+      continue;
+    }
+    seen.add(dedupeKey);
+    valid.push({
+      ...p,
+      distanceMeters: dist,
+    });
+  }
+
+  return valid.sort((a, b) => a.distanceMeters - b.distanceMeters);
 }
 
 export async function fetchWalkingRoute(params: {

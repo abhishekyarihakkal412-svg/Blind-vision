@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { MIN_TOUCH_TARGET, RADIUS, SPACING } from '@/constants';
+import { ASSISTIVE_NAVIGATION_DISCLAIMER, MIN_TOUCH_TARGET, RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useSmartNavigation, useVoiceCommands } from '@/hooks';
 import {
   PLACE_CATEGORIES,
   formatDistanceSpoken,
   formatDurationSpoken,
   inferCategoryAndQueryFromSpeech,
+  safeGoBack,
 } from '@/services';
 import {
   AccessibleButton,
@@ -66,6 +67,8 @@ export function SmartNavigationScreen() {
     simulateOffRouteDeviation,
     simulateGpsLoss,
     openDeviceSettings,
+    speakSafetyDisclaimer,
+    ensureSafetyDisclaimerSpoken,
   } = useSmartNavigation();
 
   const [queryText, setQueryText] = useState('');
@@ -269,6 +272,10 @@ export function SmartNavigationScreen() {
     });
   }, [announce, registerScreenActions]);
 
+  useEffect(() => {
+    void ensureSafetyDisclaimerSpoken();
+  }, [ensureSafetyDisclaimerSpoken]);
+
   const isActiveGuidance =
     status === 'navigating' || status === 'paused' || status === 'gps-lost';
 
@@ -327,7 +334,7 @@ export function SmartNavigationScreen() {
           icon="arrow-back-outline"
           variant="outline"
           fullWidth={false}
-          onPress={() => router.back()}
+          onPress={() => safeGoBack('/dashboard', '/navigation')}
           accessibilityLabel="Go back to previous screen"
         />
         <AccessibleButton
@@ -373,20 +380,26 @@ export function SmartNavigationScreen() {
 
       <SafetyNoticeBanner
         tone="warning"
-        title={
+        title={ASSISTIVE_NAVIGATION_DISCLAIMER.title[settings.language]}
+        message={ASSISTIVE_NAVIGATION_DISCLAIMER.message[settings.language]}
+      />
+      <AccessibleButton
+        label={
           settings.language === 'kn'
-            ? 'ಸಹಾಯಕ ನ್ಯಾವಿಗೇಷನ್ ಎಚ್ಚರಿಕೆ'
+            ? 'ಸುರಕ್ಷತಾ ಸೂಚನೆ ಕೇಳಿ'
             : settings.language === 'hi'
-              ? 'सहायक नेविगेशन चेतावनी'
-              : 'Assistive Navigation Disclaimer'
+              ? 'सुरक्षा चेतावनी सुनें'
+              : 'Hear Assistive Navigation Disclaimer'
         }
-        message={
-          settings.language === 'kn'
-            ? 'GPS ಅಡೆತಡೆಗಳು, ಮೆಟ್ಟಿಲುಗಳು ಅಥವಾ ವಾಹನಗಳನ್ನು ಪತ್ತೆಹಚ್ಚಲು ಸಾಧ್ಯವಿಲ್ಲ ಮತ್ತು ರಸ್ತೆ ದಾಟಲು ಸುರಕ್ಷಿತವಾಗಿದೆ ಎಂದು ಹೇಳುವುದಿಲ್ಲ. ಯಾವಾಗಲೂ ಬಿಳಿ ಕೋಲು ಅಥವಾ ಮಾರ್ಗದರ್ಶಿ ನಾಯಿಯನ್ನು ಬಳಸಿ.'
-            : settings.language === 'hi'
-              ? 'GPS बाधाओं, सीढ़ियों या वाहनों का पता नहीं लगा सकता और कभी नहीं बताता कि सड़क पार करना सुरक्षित है। हमेशा अपनी सफेद छड़ी या गाइड डॉग का उपयोग करें।'
-              : 'GPS guidance cannot detect obstacles, curbs, stairs, holes, or moving vehicles, and never tells you a road is safe to cross. Always use a white cane, guide dog, or Orientation and Mobility skills.'
-        }
+        icon="volume-high-outline"
+        variant="outline"
+        onPress={() => {
+          triggerHaptic('light');
+          speakSafetyDisclaimer();
+        }}
+        accessibilityLabel="Hear Assistive Navigation Disclaimer"
+        accessibilityHint="Reads the full mobility and white cane safety disclaimer aloud"
+        style={styles.disclaimerBtn}
       />
 
       {/* Current GPS Location & Accuracy Status */}
@@ -901,6 +914,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: SPACING.sm,
+  },
+  disclaimerBtn: {
+    marginBottom: SPACING.xs,
   },
   card: {
     borderRadius: RADIUS.lg,

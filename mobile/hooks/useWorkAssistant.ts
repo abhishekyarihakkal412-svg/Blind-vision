@@ -79,12 +79,13 @@ export function useWorkAssistant() {
       speakText(text, {
         language: settings.language,
         rate: settings.speechRate,
+        volume: settings.speechVolume ?? 1,
         interrupt: true,
         onDone: () => setIsSpeaking(false),
         onError: () => setIsSpeaking(false),
       });
     },
-    [announce, settings.language, settings.speechRate, settings.voiceFeedbackEnabled]
+    [announce, settings.language, settings.speechRate, settings.speechVolume, settings.voiceFeedbackEnabled]
   );
 
   const addTask = useCallback(

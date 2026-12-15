@@ -26,7 +26,7 @@ async def get_preferences(
             "high_contrast": False,
             "font_scale": 1,
             "voice_feedback_enabled": True,
-            "speech_rate": 1,
+            "speech_rate": 1.25,
             "haptic_feedback_enabled": True,
             "reduce_motion": False,
             "language": current_user.get("preferred_language", "en"),

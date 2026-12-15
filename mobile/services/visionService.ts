@@ -65,33 +65,12 @@ function getLocalizedUncertaintyNote(
     : 'AI descriptions may be uncertain or miss small details due to lighting or blur. Always verify critical information such as medication labels, expiry dates, or currency.';
 }
 
-function buildPreviewDescription(
-  image: SelectedVisionImage,
-  focusMode: VisionFocusMode,
-  language: SupportedLanguage
-): string {
-  const sourceLabel =
-    image.source === 'camera' ? 'camera capture' : 'uploaded image';
-  const dimensionInfo =
-    image.width && image.height ? ` (${image.width} × ${image.height} px)` : '';
-  const focusLabel =
-    VISION_FOCUS_OPTIONS.find((item) => item.id === focusMode)?.label ??
-    'Scene Overview';
-
-  if (language === 'kn') {
-    return `${sourceLabel}${dimensionInfo} ಆಯ್ಕೆಯಾಗಿದೆ. "${focusLabel}" ವಿಶ್ಲೇಷಣೆಗಾಗಿ ಚಿತ್ರ ಸಿದ್ಧವಾಗಿದೆ. ನೇರ Gemini ದೃಷ್ಟಿ ವಿವರಣೆಗಳು ಹಂತ 6 FastAPI ಸರ್ವರ್ ಸಂಪರ್ಕದ ನಂತರ ಸಕ್ರಿಯಗೊಳ್ಳುತ್ತವೆ.`;
-  }
-  if (language === 'hi') {
-    return `${sourceLabel}${dimensionInfo} प्राप्त हुई है। "${focusLabel}" विश्लेषण के लिए छवि तैयार है। लाइव Gemini विज़न विवरण चरण 6 में FastAPI बैकएंड जुड़ने पर सक्रिय होंगे।`;
-  }
-
-  return `Image received from ${sourceLabel}${dimensionInfo} and prepared for "${focusLabel}" analysis. No backend server URL is configured yet, so live Gemini vision-language analysis is in Phase 3 Preview Mode until Phase 6 connects POST /api/vision/analyze.`;
-}
+const VISION_REQUEST_TIMEOUT_MS = 25000;
 
 /**
- * Sends a captured or uploaded image to the VisionMate backend (/api/vision/analyze).
- * When EXPO_PUBLIC_API_URL is not yet configured (before Phase 6), returns an
- * honest Phase 3 preview response with explicit uncertainty disclosure.
+ * Sends a captured or uploaded image to the VisionMate FastAPI backend
+ * (`POST /api/vision/analyze`) using multipart/form-data and returns the
+ * live Gemini Vision description. Never returns a fake preview description.
  */
 export async function analyzeVisionImage(
   image: SelectedVisionImage,
@@ -100,78 +79,90 @@ export async function analyzeVisionImage(
   accessToken?: string
 ): Promise<VisionAnalysisResult> {
   const apiBaseUrl = getApiBaseUrl();
+  if (!apiBaseUrl) {
+    throw new Error(
+      'Backend server URL is not configured. Set EXPO_PUBLIC_API_URL in mobile/.env to your FastAPI server address and try again.'
+    );
+  }
 
-  if (apiBaseUrl) {
-    const formData = new FormData();
-    const fileName =
-      image.fileName ||
-      `vision_${Date.now()}.${image.mimeType?.includes('png') ? 'png' : 'jpg'}`;
-    const mimeType = image.mimeType || 'image/jpeg';
+  const formData = new FormData();
+  const fileName =
+    image.fileName ||
+    `vision_${Date.now()}.${image.mimeType?.includes('png') ? 'png' : 'jpg'}`;
+  const mimeType = image.mimeType || 'image/jpeg';
 
-    if (image.base64) {
-      formData.append('image_base64', image.base64);
+  if (image.base64) {
+    formData.append('image_base64', image.base64);
+  }
+  formData.append('focus_mode', focusMode);
+  formData.append('language', language);
+  formData.append('file_name', fileName);
+  formData.append('mime_type', mimeType);
+
+  if (Platform.OS === 'web') {
+    if (!image.base64) {
+      const blobRes = await fetch(image.uri);
+      const blob = await blobRes.blob();
+      formData.append('image', blob, fileName);
     }
-    formData.append('focus_mode', focusMode);
-    formData.append('language', language);
-    formData.append('file_name', fileName);
-    formData.append('mime_type', mimeType);
+  } else {
+    formData.append('image', {
+      uri: image.uri,
+      name: fileName,
+      type: mimeType,
+    } as unknown as Blob);
+  }
 
-    if (Platform.OS === 'web') {
-      if (!image.base64) {
-        const blobRes = await fetch(image.uri);
-        const blob = await blobRes.blob();
-        formData.append('image', blob, fileName);
-      }
-    } else {
-      formData.append('image', {
-        uri: image.uri,
-        name: fileName,
-        type: mimeType,
-      } as unknown as Blob);
-    }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), VISION_REQUEST_TIMEOUT_MS);
 
-    const response = await fetch(`${apiBaseUrl}/api/vision/analyze`, {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/api/vision/analyze`, {
       method: 'POST',
       headers: buildAuthHeaders(accessToken),
       body: formData,
+      signal: controller.signal,
     });
-
-    if (!response.ok) {
-      const errorText = await parseErrorResponse(
-        response,
-        `Vision analysis request failed (${response.status}).`
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        'Vision analysis timed out. Please check your connection to the backend server and tap Retry.'
       );
-      throw new Error(errorText);
     }
+    throw new Error(
+      `Unable to reach VisionMate backend at ${apiBaseUrl}. Ensure the FastAPI server is running on the same network and tap Retry.`
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
-    const data = (await response.json()) as BackendVisionResponse;
-    if (!data.description) {
-      throw new Error('Backend returned an empty image description.');
-    }
+  if (!response.ok) {
+    const errorText = await parseErrorResponse(
+      response,
+      `Vision analysis request failed (${response.status}).`
+    );
+    throw new Error(errorText);
+  }
 
-    const usedAi = data.used_ai ?? true;
-    return {
-      id: `vision_${Date.now()}`,
-      description: data.description,
-      detectedText: data.detectedText ?? data.detected_text,
-      confidence: usedAi ? (data.confidence ?? 'moderate') : 'preview',
-      uncertaintyNote:
-        data.uncertaintyNote ??
-        data.uncertainty_note ??
-        getLocalizedUncertaintyNote(language, !usedAi),
-      isPreviewMode: !usedAi,
-      language,
-      analyzedAt: new Date().toISOString(),
-      focusMode,
-    };
+  const data = (await response.json()) as BackendVisionResponse;
+  if (!data.description) {
+    throw new Error('Backend returned an empty image description.');
+  }
+  if (data.used_ai === false) {
+    throw new Error(data.description);
   }
 
   return {
-    id: `vision_preview_${Date.now()}`,
-    description: buildPreviewDescription(image, focusMode, language),
-    confidence: 'preview',
-    uncertaintyNote: getLocalizedUncertaintyNote(language, true),
-    isPreviewMode: true,
+    id: `vision_${Date.now()}`,
+    description: data.description,
+    detectedText: data.detectedText ?? data.detected_text,
+    confidence: data.confidence ?? 'moderate',
+    uncertaintyNote:
+      data.uncertaintyNote ??
+      data.uncertainty_note ??
+      getLocalizedUncertaintyNote(language, false),
+    isPreviewMode: false,
     language,
     analyzedAt: new Date().toISOString(),
     focusMode,

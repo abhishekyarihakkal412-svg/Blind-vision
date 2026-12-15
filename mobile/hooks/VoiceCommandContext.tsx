@@ -20,17 +20,24 @@ import {
   parseWakeWordUtterance,
   recordConversationTurn,
   requestMicrophonePermission,
+  safeCheckCanGoBack,
+  safeGoBack,
+  safeNavigateTo,
   sendAssistantChat,
   speakText,
   startSpeechRecognitionSession,
   stopSpeech,
   subscribeSpeechPlayback,
+  subscribeVolumeShortcuts,
+  syncNavigationPathname,
+  syncVolumeShortcutConfig,
 } from '@/services';
 import {
   ActionExecutionOutcome,
   PendingVoiceConfirmation,
   ScreenActionHandlers,
   ScreenId,
+  SpeechRateOption,
   SupportedLanguage,
   VoiceAssistantState,
   VoiceConversationContext,
@@ -41,6 +48,8 @@ import {
 } from '@/types';
 import { useAccessibility } from './AccessibilityContext';
 import { useAuth } from './AuthContext';
+import { useEmergency } from './EmergencyContext';
+import { useMemory } from './MemoryContext';
 
 export function normalizePathnameToScreenId(
   pathname: string | null | undefined
@@ -66,6 +75,10 @@ export function normalizePathnameToScreenId(
       return 'work-assistant';
     case '/navigation':
       return 'navigation';
+    case '/smart-memory':
+      return 'smart-memory';
+    case '/emergency-sos':
+      return 'emergency-sos';
     case '/conversation-history':
       return 'conversation-history';
     case '/profile':
@@ -113,7 +126,8 @@ interface VoiceCommandContextValue {
   speakResponse: (
     text: string,
     languageOverride?: SupportedLanguage,
-    onSpeechFinished?: () => void
+    onSpeechFinished?: () => void,
+    rateOverride?: SpeechRateOption
   ) => void;
   registerScreenActions: (
     screenId: ScreenId,
@@ -133,8 +147,47 @@ export function VoiceCommandProvider({
   const { settings, updateSettings, triggerHaptic, announce } =
     useAccessibility();
   const { session, logout } = useAuth();
+  const { triggerEmergencySos, stopEmergencySharing, runTestAlert } =
+    useEmergency();
+  const {
+    memories,
+    extractFromVoice,
+    saveMemory,
+    recallMemories,
+    editMemory,
+    removeMemory,
+    removeMemoriesByDate,
+  } = useMemory();
+  const memoriesListRef = useRef(memories);
+  memoriesListRef.current = memories;
   const pathname = usePathname();
   const currentScreen = normalizePathnameToScreenId(pathname);
+
+  useEffect(() => {
+    syncNavigationPathname(pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    syncVolumeShortcutConfig({
+      aiVisionActive: currentScreen === 'vision',
+      volumeUpCaptureEnabled: settings.volumeUpCaptureEnabled ?? true,
+      volumeDownRepeatEnabled: settings.volumeDownRepeatEnabled ?? true,
+      doubleVolumeUpOpenEnabled: Boolean(settings.doubleVolumeUpOpenEnabled),
+    });
+  }, [
+    currentScreen,
+    settings.doubleVolumeUpOpenEnabled,
+    settings.volumeDownRepeatEnabled,
+    settings.volumeUpCaptureEnabled,
+  ]);
+
+  useEffect(() => {
+    return subscribeVolumeShortcuts({
+      onDoubleVolumeUpOpen: () => {
+        announce('VisionMate is opening.', { speak: true, interrupt: true });
+      },
+    });
+  }, [announce]);
 
   const [engineMode] = useState<VoiceEngineMode>(() => detectVoiceEngine());
   const [permissionStatus, setPermissionStatusState] =
@@ -231,7 +284,7 @@ export function VoiceCommandProvider({
   }, [clearResumeTimer, updateAssistantState]);
 
   useEffect(() => {
-    checkMicrophonePermission().then(setPermissionStatus).catch(() => {});
+    checkMicrophonePermission().then(setPermissionStatus).catch(() => { });
     return () => {
       clearResumeTimer();
       activeSessionRef.current?.abort();
@@ -241,7 +294,7 @@ export function VoiceCommandProvider({
   }, [clearResumeTimer]);
 
   const startListeningRef = useRef<(fromContinuousLoop?: boolean) => Promise<void>>(
-    async () => {}
+    async () => { }
   );
 
   const scheduleContinuousResume = useCallback(() => {
@@ -256,7 +309,7 @@ export function VoiceCommandProvider({
     }
     resumeTimerRef.current = setTimeout(() => {
       if (continuousRef.current && appStateRef.current === 'active') {
-        startListeningRef.current(true).catch(() => {});
+        startListeningRef.current(true).catch(() => { });
       }
     }, 450);
   }, [clearResumeTimer]);
@@ -265,7 +318,8 @@ export function VoiceCommandProvider({
     (
       text: string,
       languageOverride?: SupportedLanguage,
-      onSpeechFinished?: () => void
+      onSpeechFinished?: () => void,
+      rateOverride?: SpeechRateOption
     ) => {
       const cleaned = text.trim();
       if (!cleaned) return;
@@ -291,7 +345,7 @@ export function VoiceCommandProvider({
       updateAssistantState('speaking');
       speakText(cleaned, {
         language: languageOverride ?? current.language,
-        rate: current.speechRate,
+        rate: rateOverride ?? current.speechRate,
         volume: current.speechVolume ?? 1,
         interrupt: true,
         onDone: finish,
@@ -391,12 +445,12 @@ export function VoiceCommandProvider({
         onDeferredOutcome: handleDeferredScreenOutcome,
         deps: {
           navigate: (route: VoiceRouteTarget) => {
-            router.push(route);
+            safeNavigateTo(route, pathname);
           },
           goBack: () => {
-            router.back();
+            safeGoBack('/dashboard', pathname);
           },
-          canGoBack: () => router.canGoBack(),
+          canGoBack: () => safeCheckCanGoBack(pathname),
           updateSettings,
           setContinuousListening,
           createWorkTask: async (title: string) => {
@@ -412,9 +466,22 @@ export function VoiceCommandProvider({
             await logout();
             router.replace('/login');
           },
+          speakBeforeDial: (text: string) => {
+            speakResponse(text, current.language);
+          },
+          triggerEmergencySos,
+          stopEmergencySharing: () => stopEmergencySharing('manual'),
+          runTestEmergencyAlert: runTestAlert,
           parseRemoteCommand: parseRemoteVoiceCommand,
           sendChat: sendAssistantChat,
           registry: defaultScreenActionRegistry,
+          memoryExtract: extractFromVoice,
+          memorySave: saveMemory,
+          memoryRecall: recallMemories,
+          memoryEdit: editMemory,
+          memoryRemove: removeMemory,
+          memoryRemoveByDate: removeMemoriesByDate,
+          memoryList: () => memoriesListRef.current,
         },
       });
 
@@ -439,6 +506,18 @@ export function VoiceCommandProvider({
             : contextRef.current.lastHighContrastChange,
         currentScreen: currentScreenRef.current,
         hasPendingConfirmation: Boolean(outcome.pendingConfirmation),
+        pendingCallMatches:
+          outcome.pendingCallMatches === null
+            ? undefined
+            : outcome.pendingCallMatches ?? undefined,
+        pendingMemoryMatches:
+          outcome.pendingMemoryMatches === null
+            ? undefined
+            : outcome.pendingMemoryMatches ?? undefined,
+        pendingMemoryOperation:
+          outcome.pendingMemoryOperation === null
+            ? undefined
+            : outcome.pendingMemoryOperation ?? undefined,
       };
 
       const assistantTurn: VoiceTurn = {
@@ -461,7 +540,7 @@ export function VoiceCommandProvider({
         userText: cleaned,
         assistantText: outcome.spokenText,
         language: outcome.responseLanguage,
-      }).catch(() => {});
+      }).catch(() => { });
 
       if (outcome.intent === 'stop_speaking') {
         await stopSpeech();
@@ -475,7 +554,12 @@ export function VoiceCommandProvider({
       }
 
       if (outcome.shouldSpeak) {
-        speakResponse(outcome.spokenText, outcome.responseLanguage);
+        speakResponse(
+          outcome.spokenText,
+          outcome.responseLanguage,
+          undefined,
+          outcome.updatedSpeechRate
+        );
       } else {
         updateAssistantState(outcome.pendingConfirmation ? 'awaiting-confirmation' : 'idle');
       }
@@ -484,9 +568,13 @@ export function VoiceCommandProvider({
       clearResumeTimer,
       handleDeferredScreenOutcome,
       logout,
+      pathname,
+      runTestAlert,
       scheduleContinuousResume,
       setContinuousListening,
       speakResponse,
+      stopEmergencySharing,
+      triggerEmergencySos,
       triggerHaptic,
       updateAssistantState,
       updateSettings,
@@ -519,6 +607,9 @@ export function VoiceCommandProvider({
       // Skip repeated getUserMedia prompts once permission is already granted so Web Speech API keeps running cleanly
       if (permissionStatusRef.current !== 'granted') {
         updateAssistantState('requesting-permission');
+        AccessibilityInfo.announceForAccessibility(
+          'Requesting microphone permission so VisionMate can listen to your voice commands.'
+        );
         const permResult = await requestMicrophonePermission();
         setPermissionStatus(permResult.status);
 
@@ -728,7 +819,7 @@ export function VoiceCommandProvider({
 
   const openDeviceSettings = useCallback(() => {
     if (Platform.OS !== 'web') {
-      Linking.openSettings().catch(() => {});
+      Linking.openSettings().catch(() => { });
     }
   }, []);
 

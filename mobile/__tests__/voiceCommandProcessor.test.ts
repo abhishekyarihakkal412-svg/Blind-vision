@@ -255,4 +255,62 @@ describe('processVoiceCommand & multilingual natural language NLU', () => {
       remainingCommand: '',
     });
   });
+
+  it('understands contact calling, relationship aliases, emergency SOS, and 2x speech rate commands', () => {
+    expect(processVoiceCommand('Call Abhishek.', 'en', 1).action).toEqual({
+      type: 'call_contact',
+      query: 'Abhishek',
+    });
+    expect(processVoiceCommand('Call my father.', 'en', 1).action).toEqual({
+      type: 'call_contact',
+      query: 'father',
+    });
+    expect(processVoiceCommand('Call my mother.', 'en', 1).action).toEqual({
+      type: 'call_contact',
+      query: 'mother',
+    });
+    expect(processVoiceCommand('Call my brother.', 'en', 1).action).toEqual({
+      type: 'call_contact',
+      query: 'brother',
+    });
+    expect(processVoiceCommand('Redial last number.', 'en', 1).intent).toBe('redial_last');
+
+    for (const sosPhrase of [
+      'VisionMate, emergency.',
+      'I need help.',
+      'Send my location to my family.',
+      'SOS.',
+    ]) {
+      const sosRes = processVoiceCommand(sosPhrase, 'en', 1);
+      expect(sosRes.intent).toBe('emergency_sos');
+      expect(sosRes.requiresConfirmation).toBe(true);
+    }
+
+    expect(processVoiceCommand('Stop sharing location', 'en', 1).intent).toBe(
+      'emergency_stop_sharing'
+    );
+
+    const rate2x = processVoiceCommand('Set speech rate to 2x.', 'en', 1, {}, 0.85, 1.25);
+    expect(rate2x.intent).toBe('change_speech_rate');
+    expect(rate2x.action).toEqual({ type: 'set_speech_rate', speechRate: 2 });
+    expect(rate2x.responseText).toBe('Speech rate changed to 2x.');
+
+    const rate175 = processVoiceCommand('Set speech rate to 1.75x', 'en', 1, {}, 0.85, 1.25);
+    expect(rate175.action).toEqual({ type: 'set_speech_rate', speechRate: 1.75 });
+
+    expect(processVoiceCommand('Test speech', 'en', 1).intent).toBe('test_speech');
+
+    for (const backPhrase of [
+      'Go back.',
+      'Previous page.',
+      'Back.',
+      'Return to previous screen.',
+      'Navigate back.',
+    ]) {
+      const backRes = processVoiceCommand(backPhrase, 'en', 1);
+      expect(backRes.intent).toBe('go_back');
+      expect(backRes.action).toEqual({ type: 'go_back' });
+      expect(backRes.responseText).toBe('Going back.');
+    }
+  });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
+import { ASSISTIVE_NAVIGATION_DISCLAIMER } from '@/constants';
 import {
   buildSimulatedPlaces,
   buildSimulatedWalkingRoute,
@@ -14,6 +15,8 @@ import {
   haversineDistanceMeters,
   inferCategoryAndQueryFromSpeech,
   isValidCoordinatePair,
+  loadNavDisclaimerSpoken,
+  saveNavDisclaimerSpoken,
   searchNavigationPlaces,
   speakText,
   stopSpeech,
@@ -34,6 +37,7 @@ const GPS_STALE_TIMEOUT_MS = 16000;
 const MAX_LOCATION_AGE_MS = 20000;
 const MODERATE_ACCURACY_WARNING_METERS = 150;
 const MAX_ACCEPTABLE_ACCURACY_METERS = 1000;
+const MAX_UNUSABLE_ACCURACY_METERS = 50000;
 const ROUTE_DEVIATION_BASE_METERS = 45;
 const ARRIVAL_RADIUS_METERS = 20;
 const STEP_COMPLETE_RADIUS_METERS = 15;
@@ -224,14 +228,17 @@ export function useSmartNavigationState() {
           return { ok: false, message: badMsg };
         }
 
-        if (rawAcc !== null && rawAcc > MAX_ACCEPTABLE_ACCURACY_METERS) {
+        if (rawAcc !== null && rawAcc > MAX_UNUSABLE_ACCURACY_METERS) {
           setStatus('gps-lost');
-          const weakMsg = `GPS signal is too coarse (accuracy about ${rawAcc} meters, likely network-only). Please step near a window or open sky before searching nearby places.`;
+          const weakMsg = `GPS signal is unusable (accuracy about ${rawAcc} meters). Please step near a window or open sky before searching nearby places.`;
           setErrorMessage(weakMsg);
           triggerHaptic('error');
           if (speakConfirmation) speakNav(weakMsg, true);
           return { ok: false, message: weakMsg };
         }
+
+        const isCoarseFix =
+          rawAcc !== null && rawAcc > MAX_ACCEPTABLE_ACCURACY_METERS;
 
         const fix: LocationFix = {
           latitude: pos.coords.latitude,
@@ -242,6 +249,7 @@ export function useSmartNavigationState() {
         setCurrentLocation(fix);
         setIsSimulationMode(false);
         setStatus((prev) => (prev === 'locating' ? 'idle' : prev));
+        setErrorMessage('');
 
         const geo = await fetchReverseGeocode({
           latitude: fix.latitude,
@@ -254,8 +262,9 @@ export function useSmartNavigationState() {
         }));
         setCurrentAreaLabel(geo.area);
 
-        const accNote =
-          fix.accuracyMeters !== null
+        const accNote = isCoarseFix
+          ? ` Note: GPS accuracy is coarse (within about ${rawAcc} meters), so distances are approximate.`
+          : fix.accuracyMeters !== null
             ? ` GPS accuracy within ${fix.accuracyMeters} meters.`
             : '';
         const readyMsg = navLocalized(
@@ -318,13 +327,13 @@ export function useSmartNavigationState() {
           category,
           latitude: fix.latitude,
           longitude: fix.longitude,
-          radiusMeters: 500,
+          radiusMeters: /50\s*(?:kilometres|kilometers|km)/i.test(rawQuery) ? 50000 : 500,
           accuracyMeters: fix.accuracyMeters,
           language: settingsRef.current.language,
           accessToken: accessTokenRef.current,
         });
 
-        const usedRadius = outcome.searchRadiusMeters ?? 500;
+        const usedRadius = outcome.searchRadiusMeters ?? 50000;
         setLastSearchRadiusMeters(usedRadius);
         setWasRadiusExpanded(Boolean(outcome.expandedRadius));
         setSearchResults(outcome.places);
@@ -332,7 +341,7 @@ export function useSmartNavigationState() {
         if (outcome.needsClarification || outcome.places.length === 0) {
           const msg =
             outcome.clarificationMessage ??
-            'No nearby places were found within 2 kilometers of your current location. Please try another category or place name.';
+            "I couldn't find any matching places within 50 kilometres of your current location.";
           setClarificationPrompt(msg);
           setStatus('idle');
           speakNav(msg, true);
@@ -908,6 +917,21 @@ export function useSmartNavigationState() {
     }
   }, []);
 
+  const speakSafetyDisclaimer = useCallback(() => {
+    const lang = settingsRef.current.language;
+    const disclaimer = ASSISTIVE_NAVIGATION_DISCLAIMER.message[lang];
+    speakNav(disclaimer, true);
+    saveNavDisclaimerSpoken(true).catch(() => {});
+    return disclaimer;
+  }, [speakNav]);
+
+  const ensureSafetyDisclaimerSpoken = useCallback(async (): Promise<void> => {
+    const alreadySpoken = await loadNavDisclaimerSpoken();
+    if (!alreadySpoken) {
+      speakSafetyDisclaimer();
+    }
+  }, [speakSafetyDisclaimer]);
+
   return {
     permissionState,
     status,
@@ -943,6 +967,8 @@ export function useSmartNavigationState() {
     simulateOffRouteDeviation,
     simulateGpsLoss,
     openDeviceSettings,
+    speakSafetyDisclaimer,
+    ensureSafetyDisclaimerSpoken,
   };
 }
 

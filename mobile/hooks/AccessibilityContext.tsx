@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
@@ -14,6 +15,7 @@ import {
   HIGH_CONTRAST_DARK_PALETTE,
   HIGH_CONTRAST_LIGHT_PALETTE,
   LIGHT_PALETTE,
+  VALID_SPEECH_RATES,
 } from '@/constants';
 import {
   fetchRemotePreferences,
@@ -24,11 +26,12 @@ import {
   stopSpeech,
   syncRemotePreferences,
 } from '@/services';
-import { AccessibilitySettings, ThemePalette } from '@/types';
+import { AccessibilitySettings, SpeechRateOption, ThemePalette } from '@/types';
 
 interface AnnounceOptions {
   speak?: boolean;
   interrupt?: boolean;
+  rate?: SpeechRateOption;
 }
 
 interface AccessibilityContextValue {
@@ -77,7 +80,14 @@ export function AccessibilityProvider({
   const [settings, setSettings] = useState<AccessibilitySettings>(
     DEFAULT_ACCESSIBILITY_SETTINGS
   );
+  const settingsRef = useRef<AccessibilitySettings>(DEFAULT_ACCESSIBILITY_SETTINGS);
+  settingsRef.current = settings;
   const [isLoaded, setIsLoaded] = useState(false);
+
+  const normalizeSpeechRate = (rate: unknown): SpeechRateOption =>
+    VALID_SPEECH_RATES.includes(rate as SpeechRateOption)
+      ? (rate as SpeechRateOption)
+      : DEFAULT_ACCESSIBILITY_SETTINGS.speechRate;
 
   useEffect(() => {
     let mounted = true;
@@ -97,11 +107,16 @@ export function AccessibilityProvider({
       }
 
       if (!mounted) return;
-      setSettings((prev) => ({
-        ...prev,
+      const merged = {
+        ...settingsRef.current,
         ...saved,
+        speechRate: saved?.speechRate
+          ? normalizeSpeechRate(saved.speechRate)
+          : settingsRef.current.speechRate,
         reduceMotion: saved?.reduceMotion ?? systemReduceMotion,
-      }));
+      };
+      settingsRef.current = merged;
+      setSettings(merged);
       setIsLoaded(true);
     }
 
@@ -113,15 +128,20 @@ export function AccessibilityProvider({
 
   const updateSettings = useCallback(
     async (patch: Partial<AccessibilitySettings>) => {
-      let nextSnapshot: AccessibilitySettings | null = null;
-      setSettings((prev) => {
-        const next = { ...prev, ...patch };
-        nextSnapshot = next;
-        saveAccessibilitySettings(next).catch(() => {});
-        return next;
-      });
+      const normalizedPatch: Partial<AccessibilitySettings> =
+        patch.speechRate !== undefined
+          ? { ...patch, speechRate: normalizeSpeechRate(patch.speechRate) }
+          : patch;
+      const nextSnapshot: AccessibilitySettings = {
+        ...settingsRef.current,
+        ...normalizedPatch,
+      };
+      settingsRef.current = nextSnapshot;
+      setSettings(nextSnapshot);
+      await saveAccessibilitySettings(nextSnapshot).catch(() => {});
+
       const session = await loadAuthSession();
-      if (session?.accessToken && nextSnapshot) {
+      if (session?.accessToken) {
         syncRemotePreferences(nextSnapshot, session.accessToken).catch(
           () => {}
         );
@@ -136,17 +156,24 @@ export function AccessibilityProvider({
         await fetchRemotePreferences(accessToken);
       if (unauthorized) return false;
       if (!preferences) return true;
-      setSettings((prev) => {
-        const merged = { ...prev, ...preferences };
-        saveAccessibilitySettings(merged).catch(() => {});
-        return merged;
-      });
+      const merged: AccessibilitySettings = {
+        ...settingsRef.current,
+        ...preferences,
+        speechRate:
+          preferences.speechRate !== undefined
+            ? normalizeSpeechRate(preferences.speechRate)
+            : settingsRef.current.speechRate,
+      };
+      settingsRef.current = merged;
+      setSettings(merged);
+      saveAccessibilitySettings(merged).catch(() => {});
       return true;
     },
     []
   );
 
   const resetSettings = useCallback(async () => {
+    settingsRef.current = DEFAULT_ACCESSIBILITY_SETTINGS;
     setSettings(DEFAULT_ACCESSIBILITY_SETTINGS);
     await saveAccessibilitySettings(DEFAULT_ACCESSIBILITY_SETTINGS).catch(
       () => {}
@@ -168,24 +195,20 @@ export function AccessibilityProvider({
       const trimmed = message.trim();
       if (!trimmed) return;
 
-      const shouldSpeak = options.speak ?? settings.voiceFeedbackEnabled;
+      const current = settingsRef.current;
+      const shouldSpeak = options.speak ?? current.voiceFeedbackEnabled;
       if (shouldSpeak) {
         speakText(trimmed, {
-          language: settings.language,
-          rate: settings.speechRate,
-          volume: settings.speechVolume ?? 1,
+          language: current.language,
+          rate: options.rate ?? current.speechRate,
+          volume: current.speechVolume ?? 1,
           interrupt: options.interrupt ?? true,
         });
       } else if (typeof AccessibilityInfo.announceForAccessibility === 'function') {
         AccessibilityInfo.announceForAccessibility(trimmed);
       }
     },
-    [
-      settings.language,
-      settings.speechRate,
-      settings.speechVolume,
-      settings.voiceFeedbackEnabled,
-    ]
+    []
   );
 
   const stopSpeaking = useCallback(() => {

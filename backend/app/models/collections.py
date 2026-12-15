@@ -8,6 +8,10 @@ CONVERSATIONS_COLLECTION = "conversations"
 DOCUMENTS_COLLECTION = "documents"
 PREFERENCES_COLLECTION = "preferences"
 TASKS_COLLECTION = "tasks"
+EMERGENCY_CONTACTS_COLLECTION = "emergency_contacts"
+EMERGENCY_PREFS_COLLECTION = "emergency_preferences"
+EMERGENCY_SESSIONS_COLLECTION = "emergency_sessions"
+MEMORIES_COLLECTION = "memories"
 
 
 def utc_now_iso() -> str:

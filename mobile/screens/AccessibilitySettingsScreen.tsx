@@ -12,11 +12,17 @@ import {
 } from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands } from '@/hooks';
 import {
+  isDoublePressOpenShortcutSupported,
+  isVolumeShortcutNativeAvailable,
+  safeGoBack,
+} from '@/services';
+import {
   AccessibleButton,
   AccessibleScreen,
   AccessibleSwitchRow,
   AccessibleText,
   ConfirmDialog,
+  EmergencyContactsSection,
   LanguageSelector,
 } from '@/components';
 import { ThemeMode } from '@/types';
@@ -50,13 +56,14 @@ export function AccessibilitySettingsScreen() {
   useEffect(() => {
     return registerScreenActions('accessibility-settings', {
       describeScreen: () =>
-        `You are on Accessibility Settings. Active language is ${SUPPORTED_LANGUAGES[settings.language].name}, theme is ${settings.themeMode}, high contrast is ${settings.highContrast ? 'on' : 'off'}. Say: Enable dark mode, Enable light mode, Switch language to Kannada or Hindi, Increase speech volume, or Go back.`,
+        `You are on Accessibility Settings. Active language is ${SUPPORTED_LANGUAGES[settings.language].name}, speech rate is ${settings.speechRate}x, theme is ${settings.themeMode}, high contrast is ${settings.highContrast ? 'on' : 'off'}. Say: Set speech rate to 2x, Test speech, Enable dark mode, Enable light mode, Switch language to Kannada or Hindi, or Go back.`,
     });
-  }, [registerScreenActions, settings.highContrast, settings.language, settings.themeMode]);
+  }, [registerScreenActions, settings.highContrast, settings.language, settings.speechRate, settings.themeMode]);
 
   const handleTestVoice = () => {
-    const phrase = SUPPORTED_LANGUAGES[settings.language].sampleVoicePhrase;
-    announce(phrase, { speak: true, interrupt: true });
+    const rateLabel = settings.speechRate === 2 ? '2x' : settings.speechRate === 1 ? '1x' : `${settings.speechRate}x`;
+    const phrase = `${SUPPORTED_LANGUAGES[settings.language].sampleVoicePhrase} Current speech speed is ${rateLabel}.`;
+    announce(phrase, { speak: true, interrupt: true, rate: settings.speechRate });
   };
 
   const handleReset = () => {
@@ -85,7 +92,7 @@ export function AccessibilitySettingsScreen() {
           fullWidth={false}
           onPress={() => {
             stopSpeaking();
-            router.back();
+            safeGoBack('/dashboard', '/accessibility-settings');
           }}
           style={styles.backButton}
         />
@@ -249,7 +256,7 @@ export function AccessibilitySettingsScreen() {
       <AccessibleText variant="label" style={styles.sectionTitle}>
         Speech Rate
       </AccessibleText>
-      <View style={styles.gridRow} accessibilityRole="radiogroup">
+      <View style={styles.speechRateList} accessibilityRole="radiogroup">
         {SPEECH_RATE_OPTIONS.map((option) => {
           const isSelected = settings.speechRate === option.value;
           return (
@@ -257,13 +264,19 @@ export function AccessibilitySettingsScreen() {
               key={option.value}
               onPress={() => {
                 triggerHaptic('light');
-                updateSettings({ speechRate: option.value });
+                void updateSettings({ speechRate: option.value });
+                announce(`Speech rate changed to ${option.shortLabel}.`, {
+                  speak: true,
+                  interrupt: true,
+                  rate: option.value,
+                });
               }}
               accessibilityRole="radio"
               accessibilityLabel={option.label}
+              accessibilityHint={`Sets spoken playback speed to ${option.label}`}
               accessibilityState={{ selected: isSelected, checked: isSelected }}
               style={[
-                styles.chipButton,
+                styles.scaleRow,
                 {
                   backgroundColor: isSelected
                     ? palette.surfaceElevated
@@ -273,19 +286,26 @@ export function AccessibilitySettingsScreen() {
                 },
               ]}
             >
-              <AccessibleText variant="caption" bold={isSelected} center>
+              <AccessibleText variant="subheading" bold={isSelected}>
                 {option.label}
               </AccessibleText>
+              <Ionicons
+                name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+                size={scaleFont(22)}
+                color={isSelected ? palette.primary : palette.textMuted}
+              />
             </Pressable>
           );
         })}
       </View>
 
       <AccessibleButton
-        label="Test Voice Output"
+        label="Test Speech"
         variant="outline"
         icon="play-circle-outline"
         onPress={handleTestVoice}
+        accessibilityLabel="Test Speech"
+        accessibilityHint={`Speaks a sample phrase at the active ${settings.speechRate}x speed`}
         style={styles.testVoiceBtn}
       />
 
@@ -334,6 +354,60 @@ export function AccessibilitySettingsScreen() {
               : 'Wake word disabled. Continuous listening will execute speech directly.'
           );
         }}
+      />
+
+      <AccessibleText variant="label" style={styles.sectionTitle}>
+        Physical Button Shortcuts
+      </AccessibleText>
+
+      <AccessibleSwitchRow
+        title="Enable Volume Up to Capture"
+        description="Inside AI Vision, press the physical Volume Up button once to capture an image and hear its description."
+        icon="volume-high-outline"
+        value={settings.volumeUpCaptureEnabled ?? true}
+        onValueChange={(value) => {
+          updateSettings({ volumeUpCaptureEnabled: value });
+          announce(
+            value
+              ? 'Volume Up to Capture enabled. Inside AI Vision, press Volume Up once to capture an image and hear its description.'
+              : 'Volume Up to Capture disabled. Volume Up will adjust system volume normally.'
+          );
+        }}
+      />
+
+      <AccessibleSwitchRow
+        title="Enable Double-Press Volume Up to Open VisionMate"
+        description="Temporarily unavailable in this diagnostic build (background Accessibility Service disabled). Foreground Volume Up capture and Volume Down repeat remain active."
+        icon="phone-portrait-outline"
+        value={false}
+        onValueChange={() => {
+          updateSettings({ doubleVolumeUpOpenEnabled: false });
+          announce(
+            isDoublePressOpenShortcutSupported() || !isVolumeShortcutNativeAvailable()
+              ? 'Double-press Volume Up to open VisionMate from the background is temporarily unavailable in this diagnostic build. Foreground Volume Up capture and Volume Down repeat inside AI Vision remain active.'
+              : 'Double-press Volume Up to open VisionMate from the background is temporarily unavailable in this diagnostic build.'
+          );
+        }}
+      />
+
+      <AccessibleSwitchRow
+        title="Enable Volume Down to Repeat Description"
+        description="Inside AI Vision, press the physical Volume Down button to repeat the previous image description."
+        icon="volume-low-outline"
+        value={settings.volumeDownRepeatEnabled ?? true}
+        onValueChange={(value) => {
+          updateSettings({ volumeDownRepeatEnabled: value });
+          announce(
+            value
+              ? 'Volume Down to Repeat Description enabled. Inside AI Vision, press Volume Down to hear the previous image description again.'
+              : 'Volume Down to Repeat Description disabled.'
+          );
+        }}
+      />
+
+      <EmergencyContactsSection
+        showOpenSosLink
+        onOpenSosScreen={() => router.push('/emergency-sos')}
       />
 
       <View style={styles.footerActions}>
@@ -407,6 +481,10 @@ const styles = StyleSheet.create({
   },
   scaleList: {
     gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  speechRateList: {
+    gap: SPACING.xs,
     marginBottom: SPACING.md,
   },
   scaleRow: {

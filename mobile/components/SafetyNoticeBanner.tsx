@@ -50,7 +50,7 @@ export function SafetyNoticeBanner({
         <AccessibleText variant="label" bold style={styles.title}>
           {title}
         </AccessibleText>
-        <AccessibleText variant="caption" tone="secondary">
+        <AccessibleText variant="caption" tone="secondary" style={styles.messageText}>
           {message}
         </AccessibleText>
       </View>
@@ -65,16 +65,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginBottom: SPACING.md,
+    width: '100%',
   },
   icon: {
     marginRight: SPACING.sm,
     marginTop: 2,
+    flexShrink: 0,
   },
   content: {
     flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   title: {
     marginBottom: 4,
+  },
+  messageText: {
+    flexShrink: 1,
   },
 });
 

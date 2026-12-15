@@ -37,6 +37,10 @@ async def connect_to_mongo() -> None:
         await db["conversations"].create_index([("user_id", 1), ("updated_at", -1)])
         await db["documents"].create_index([("user_id", 1), ("created_at", -1)])
         await db["tasks"].create_index([("user_id", 1), ("created_at", -1)])
+        await db["emergency_contacts"].create_index([("user_id", 1), ("created_at", -1)])
+        await db["emergency_preferences"].create_index("user_id", unique=True)
+        await db["emergency_sessions"].create_index([("user_id", 1), ("started_at", -1)])
+        await db["memories"].create_index([("user_id", 1), ("updated_at", -1)])
         _client = client
         _database = db
         _mongo_connected = True

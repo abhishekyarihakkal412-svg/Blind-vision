@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useDocumentAssistant, useVoiceCommands } from '@/hooks';
-import { formatFileSize } from '@/services';
+import { formatFileSize, safeGoBack } from '@/services';
 import {
   AccessibleButton,
   AccessibleInput,
@@ -41,7 +41,7 @@ function getMethodLabel(method: DocumentExtractionMethod): string {
  * playback with Pause/Resume/Repeat/Jump, headings & tables readout, summarization, and Q&A.
  */
 export function DocumentScreen() {
-  const { palette, scaleFont, triggerHaptic } = useAccessibility();
+  const { palette, scaleFont, triggerHaptic, announce } = useAccessibility();
   const { registerScreenActions } = useVoiceCommands();
   const {
     selectedDocument,
@@ -80,6 +80,12 @@ export function DocumentScreen() {
   const [questionInput, setQuestionInput] = useState('');
   const [pageJumpInput, setPageJumpInput] = useState('');
   const [showFullText, setShowFullText] = useState(true);
+
+  useEffect(() => {
+    announce(
+      'Document Assistant ready. Upload a PDF or image, or say Upload a document, Read my PDF, or Summarize this document.'
+    );
+  }, [announce]);
 
   const docRef = useRef({
     selectedDocument,
@@ -367,7 +373,7 @@ export function DocumentScreen() {
           fullWidth={false}
           onPress={() => {
             stopAudio();
-            router.back();
+            safeGoBack('/dashboard', '/document-reader');
           }}
           style={styles.compactBtn}
         />

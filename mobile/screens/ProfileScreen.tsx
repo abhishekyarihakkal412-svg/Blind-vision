@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { RADIUS, SPACING, SUPPORTED_LANGUAGES } from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands } from '@/hooks';
-import { clearAllConversations, clearAllWorkTasks } from '@/services';
+import { clearAllConversations, clearAllWorkTasks, safeGoBack } from '@/services';
 import {
   AccessibleButton,
   AccessibleScreen,
@@ -71,7 +71,7 @@ export function ProfileScreen() {
           fullWidth={false}
           onPress={() => {
             stopSpeaking();
-            router.back();
+            safeGoBack('/dashboard', '/profile');
           }}
           style={styles.compactBtn}
         />

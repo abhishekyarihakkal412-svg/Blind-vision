@@ -9,7 +9,7 @@ import {
   SPACING,
   SUPPORTED_LANGUAGES,
 } from '@/constants';
-import { useAccessibility, useAuth, useVoiceCommands } from '@/hooks';
+import { useAccessibility, useAuth, useEmergency, useVoiceCommands } from '@/hooks';
 import {
   AccessibleButton,
   AccessibleScreen,
@@ -29,6 +29,8 @@ export function DashboardScreen() {
   const { palette, settings, announce, stopSpeaking, scaleFont } =
     useAccessibility();
   const { session, logout } = useAuth();
+  const { activeSession, remainingSeconds, stopEmergencySharing } =
+    useEmergency();
   const { registerScreenActions } = useVoiceCommands();
 
   const [selectedFeature, setSelectedFeature] =
@@ -42,7 +44,7 @@ export function DashboardScreen() {
           ? 'ನೀವು ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿದ್ದೀರಿ. AI Vision ತೆರೆಯಿರಿ, ಡಾಕ್ಯುಮೆಂಟ್ ಸಹಾಯಕ ತೆರೆಯಿರಿ, ರೆಸ್ಯೂಮ್ ಮಾಡಿ, ಇಮೇಲ್ ಬರೆಯಿರಿ, ಅಥವಾ ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ ಎಂದು ಹೇಳಿ.'
           : settings.language === 'hi'
             ? 'आप डैशबोर्ड पर हैं। कहें: AI Vision खोलो, डॉक्यूमेंट असिस्टेंट खोलो, रिज़्यूमे बनाओ, ईमेल ड्राफ्ट करो, या सेटिंग्स खोलो।'
-            : 'You are on the VisionMate Dashboard. Say: Open AI Vision, Open document assistant, Read my PDF, Create my resume, Draft an email, Show my tasks, Open voice assistant, or Open settings.',
+            : 'You are on the VisionMate Dashboard. Say: Open AI Vision, Open document assistant, Read my PDF, Create my resume, Draft an email, Show my tasks, Call Abhishek, VisionMate emergency, Open voice assistant, or Open settings.',
     });
   }, [registerScreenActions, settings.language]);
 
@@ -69,6 +71,14 @@ export function DashboardScreen() {
     }
     if (feature.id === 'conversation-history') {
       router.push('/conversation-history');
+      return;
+    }
+    if (feature.id === 'emergency-sos') {
+      router.push('/emergency-sos');
+      return;
+    }
+    if (feature.id === 'smart-memory') {
+      router.push('/smart-memory');
       return;
     }
     setSelectedFeature(feature);
@@ -176,6 +186,32 @@ export function DashboardScreen() {
           </Pressable>
         </View>
       </View>
+
+      {/* Live SOS Sharing Active Banner */}
+      {activeSession?.isActive ? (
+        <View
+          accessible
+          accessibilityLiveRegion="assertive"
+          style={[
+            styles.sosLiveBanner,
+            {
+              backgroundColor: palette.dangerBackground,
+              borderColor: palette.danger,
+            },
+          ]}
+        >
+          <AccessibleText variant="subheading" tone="danger" bold>
+            SOS LIVE LOCATION SHARING ACTIVE ({Math.ceil(remainingSeconds / 60)}m left)
+          </AccessibleText>
+          <AccessibleButton
+            label="STOP LIVE LOCATION SHARING"
+            variant="danger"
+            icon="stop-circle-outline"
+            onPress={() => void stopEmergencySharing('manual')}
+            accessibilityLabel="Stop live location sharing immediately"
+          />
+        </View>
+      ) : null}
 
       {/* Quick Accessibility Banner */}
       <AccessibleButton
@@ -326,6 +362,13 @@ const styles = StyleSheet.create({
   },
   settingsButton: {
     marginBottom: SPACING.lg,
+  },
+  sosLiveBanner: {
+    borderRadius: RADIUS.lg,
+    borderWidth: 2,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
   },
   sectionHeader: {
     marginBottom: SPACING.md,

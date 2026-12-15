@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { RADIUS, SPACING, SUPPORTED_LANGUAGES } from '@/constants';
+import {
+  MIN_TOUCH_TARGET,
+  RADIUS,
+  SPACING,
+  SPEECH_RATE_OPTIONS,
+  SUPPORTED_LANGUAGES,
+} from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands } from '@/hooks';
 import {
   AccessibleButton,
@@ -177,9 +183,9 @@ export function OnboardingScreen() {
     announce(
       obText(
         lang,
-        `Welcome to VisionMate Onboarding. Step 1 of ${ONBOARDING_STEPS.length}: ${first.title.en}. ${first.description.en}. ${first.highlight.en} You can also use Voice commands below to say Next or Skip.`,
-        `VisionMate ಪರಿಚಯಕ್ಕೆ ಸ್ವಾಗತ. ಹಂತ 1 / ${ONBOARDING_STEPS.length}: ${first.title.kn}. ${first.description.kn} ಮುಂದೆ ಹೋಗಲು Next ಅಥವಾ Skip ಎಂದು ಹೇಳಿ.`,
-        `VisionMate परिचय में आपका स्वागत है। चरण 1 / ${ONBOARDING_STEPS.length}: ${first.title.hi}. ${first.description.hi} आगे बढ़ने के लिए अगला या छोड़ें बोलें।`
+        `Welcome to VisionMate. I am your accessibility assistant. You can use voice commands to navigate the application, understand images, read documents, save notes and retrieve information. Step 1 of ${ONBOARDING_STEPS.length}: ${first.title.en}. Say Repeat to hear instructions again, Skip to skip the tutorial, or choose your language and speech speed below.`,
+        `VisionMate ಗೆ ಸ್ವಾಗತ. ನಾನು ನಿಮ್ಮ ಪ್ರವೇಶಿಸುವಿಕೆ ಸಹಾಯಕ. ಅಪ್ಲಿಕೇಶನ್ ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು, ಚಿತ್ರಗಳನ್ನು ಅರ್ಥಮಾಡಿಕೊಳ್ಳಲು, ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳನ್ನು ಓದಲು ಮತ್ತು ನೋಟ್ಸ್ ಉಳಿಸಲು ನೀವು ಧ್ವನಿ ಆಜ್ಞೆಗಳನ್ನು ಬಳಸಬಹುದು. ಹಂತ 1 / ${ONBOARDING_STEPS.length}: ${first.title.kn}.`,
+        `VisionMate में आपका स्वागत है। मैं आपका एक्सेसिबिलिटी असिस्टेंट हूँ। आप ऐप नेविगेट करने, छवियों को समझने, दस्तावेज़ पढ़ने और नोट्स सेव करने के लिए वॉइस कमांड का उपयोग कर सकते हैं। चरण 1 / ${ONBOARDING_STEPS.length}: ${first.title.hi}।`
       )
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,7 +244,20 @@ export function OnboardingScreen() {
   const handleReadAloud = () => {
     announce(
       `${currentStep.title[lang]}. ${currentStep.description[lang]}. ${currentStep.highlight[lang]}`,
-      { speak: true }
+      { speak: true, interrupt: true }
+    );
+  };
+
+  const handleRestartTutorial = () => {
+    setStepIndex(0);
+    announce(
+      obText(
+        lang,
+        'Restarting tutorial. Welcome to VisionMate. I am your accessibility assistant. You can use voice commands to navigate the application, understand images, read documents, save notes and retrieve information.',
+        'ಟ್ಯುಟೋರಿಯಲ್ ಮರುಪ್ರಾರಂಭಿಸಲಾಗುತ್ತಿದೆ. VisionMate ಗೆ ಸ್ವಾಗತ.',
+        'ट्यूटोरियल फिर से शुरू हो रहा है। VisionMate में आपका स्वागत है।'
+      ),
+      { speak: true, interrupt: true }
     );
   };
 
@@ -328,30 +347,85 @@ export function OnboardingScreen() {
         <AccessibleButton
           label={obText(
             lang,
-            'Read This Screen Aloud',
-            'ಈ ಪರದೆಯನ್ನು ಗಟ್ಟಿಯಾಗಿ ಓದಿ',
-            'इस स्क्रीन को जोर से पढ़ें'
+            'Repeat Instructions',
+            'ಸೂಚನೆಗಳನ್ನು ಮತ್ತೆ ಓದಿ',
+            'निर्देश दोहराएं'
           )}
           variant="outline"
           icon="volume-high-outline"
           onPress={handleReadAloud}
+          accessibilityHint="Repeats the spoken instructions for this onboarding step."
           style={styles.speakButton}
         />
       </View>
 
       {stepIndex === 0 ? (
-        <LanguageSelector
-          selectedLanguage={settings.language}
-          onSelect={(chosen) => {
-            updateSettings({ language: chosen });
-            const info = SUPPORTED_LANGUAGES[chosen];
-            const firstStep = ONBOARDING_STEPS[0];
-            announce(
-              `${info.sampleVoicePhrase} ${firstStep.title[chosen]}.`,
-              { speak: true, interrupt: true }
-            );
-          }}
-        />
+        <View style={styles.setupControls}>
+          <LanguageSelector
+            selectedLanguage={settings.language}
+            onSelect={(chosen) => {
+              updateSettings({ language: chosen });
+              const info = SUPPORTED_LANGUAGES[chosen];
+              const firstStep = ONBOARDING_STEPS[0];
+              announce(
+                `${info.sampleVoicePhrase} ${firstStep.title[chosen]}.`,
+                { speak: true, interrupt: true }
+              );
+            }}
+          />
+
+          <View
+            style={[
+              styles.speedCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            <AccessibleText variant="label">
+              {obText(lang, 'Speech Speed', 'ಧ್ವನಿ ವೇಗ', 'बोलने की गति')}
+            </AccessibleText>
+            <View style={styles.speedRow} accessibilityRole="radiogroup">
+              {SPEECH_RATE_OPTIONS.map((opt) => {
+                const selected = settings.speechRate === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => {
+                      updateSettings({ speechRate: opt.value });
+                      announce(`Speech speed set to ${opt.shortLabel}.`, {
+                        speak: true,
+                        interrupt: true,
+                        rate: opt.value,
+                      });
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected, checked: selected }}
+                    accessibilityLabel={`Speech speed ${opt.label}`}
+                    style={[
+                      styles.speedChip,
+                      {
+                        backgroundColor: selected
+                          ? palette.primary
+                          : palette.surfaceElevated,
+                        borderColor: selected ? palette.primary : palette.border,
+                      },
+                    ]}
+                  >
+                    <AccessibleText
+                      variant="caption"
+                      style={{
+                        color: selected
+                          ? palette.primaryText
+                          : palette.textPrimary,
+                      }}
+                    >
+                      {opt.shortLabel}
+                    </AccessibleText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
       ) : (
         <SafetyNoticeBanner
           title={
@@ -376,6 +450,20 @@ export function OnboardingScreen() {
             variant="secondary"
             icon="arrow-back"
             onPress={handleBack}
+          />
+        )}
+        {stepIndex > 0 && (
+          <AccessibleButton
+            label={obText(
+              lang,
+              'Restart Tutorial',
+              'ಟ್ಯುಟೋರಿಯಲ್ ಮರುಪ್ರಾರಂಭಿಸಿ',
+              'ट्यूटोरियल फिर से शुरू करें'
+            )}
+            variant="outline"
+            icon="refresh-outline"
+            onPress={handleRestartTutorial}
+            accessibilityHint="Restarts the voice-guided setup from step 1."
           />
         )}
         <AccessibleButton
@@ -445,6 +533,27 @@ const styles = StyleSheet.create({
   actions: {
     gap: SPACING.sm,
     marginTop: SPACING.sm,
+  },
+  setupControls: {
+    gap: SPACING.md,
+  },
+  speedCard: {
+    borderWidth: 1,
+    borderRadius: RADIUS.lg,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  speedRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  speedChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    justifyContent: 'center',
   },
 });
 

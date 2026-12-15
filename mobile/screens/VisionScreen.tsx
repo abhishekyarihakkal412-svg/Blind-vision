@@ -12,7 +12,12 @@ import { CameraView } from 'expo-camera';
 import { router } from 'expo-router';
 import { MIN_TOUCH_TARGET, RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useVisionAssistant, useVoiceCommands } from '@/hooks';
-import { VISION_FOCUS_OPTIONS } from '@/services';
+import {
+  VISION_FOCUS_OPTIONS,
+  safeGoBack,
+  subscribeVolumeShortcuts,
+  syncVolumeShortcutConfig,
+} from '@/services';
 import {
   AccessibleButton,
   AccessibleScreen,
@@ -30,7 +35,7 @@ function getConfidenceLabel(confidence: VisionConfidence): string {
     case 'low':
       return 'Low Confidence — Verify Carefully';
     case 'preview':
-      return 'Phase 3 Preview Mode';
+      return 'Uncertain — Verify Carefully';
   }
 }
 
@@ -81,6 +86,7 @@ export function VisionScreen() {
     errorMessage,
     setFocusMode,
     openCameraForVoice,
+    capturePhoto,
     capturePhotoForVoice,
     toggleFacing,
     closeCamera,
@@ -97,12 +103,84 @@ export function VisionScreen() {
     errorMessage,
     setFocusMode,
     openCameraForVoice,
+    capturePhoto,
     capturePhotoForVoice,
     toggleFacing,
     closeCamera,
     reanalyzeWithMode,
     language: settings.language,
   };
+
+  useEffect(() => {
+    announce(
+      'AI Vision ready. Tap Start Camera or Upload Image, press Volume Up to capture, or Volume Down to repeat the last description.'
+    );
+  }, [announce]);
+
+  useEffect(() => {
+    syncVolumeShortcutConfig({
+      aiVisionActive: true,
+      volumeUpCaptureEnabled: settings.volumeUpCaptureEnabled ?? true,
+      volumeDownRepeatEnabled: settings.volumeDownRepeatEnabled ?? true,
+      doubleVolumeUpOpenEnabled: Boolean(settings.doubleVolumeUpOpenEnabled),
+    });
+    return () => {
+      syncVolumeShortcutConfig({
+        aiVisionActive: false,
+        volumeUpCaptureEnabled: settings.volumeUpCaptureEnabled ?? true,
+        volumeDownRepeatEnabled: settings.volumeDownRepeatEnabled ?? true,
+        doubleVolumeUpOpenEnabled: Boolean(settings.doubleVolumeUpOpenEnabled),
+      });
+    };
+  }, [
+    settings.doubleVolumeUpOpenEnabled,
+    settings.volumeDownRepeatEnabled,
+    settings.volumeUpCaptureEnabled,
+  ]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeVolumeShortcuts({
+      onVolumeUpCapture: () => {
+        if ((settings.volumeUpCaptureEnabled ?? true) === false) return;
+        if (cameraPermissionBlocked) {
+          announce('Camera permission is blocked. Please enable camera access in device settings.');
+          return;
+        }
+        if (isAnalyzing) {
+          announce('Already analyzing an image, please wait.');
+          return;
+        }
+        if (!visionRef.current.isCameraOpen) {
+          announce('Opening camera for capture.');
+          void visionRef.current.openCameraForVoice();
+          return;
+        }
+        if (!visionRef.current.isCameraReady) {
+          announce('Camera is still starting. Please press Volume Up again in a moment.');
+          return;
+        }
+        announce('Capturing image.', { speak: true, interrupt: true });
+        void visionRef.current.capturePhoto();
+      },
+      onVolumeDownRepeat: () => {
+        if ((settings.volumeDownRepeatEnabled ?? true) === false) return;
+        const prev = visionRef.current.analysisResult;
+        if (!prev) {
+          announce('No previous image description available.', { speak: true, interrupt: true });
+          return;
+        }
+        readResultAloud(prev);
+      },
+    });
+    return unsubscribe;
+  }, [
+    announce,
+    cameraPermissionBlocked,
+    isAnalyzing,
+    readResultAloud,
+    settings.volumeDownRepeatEnabled,
+    settings.volumeUpCaptureEnabled,
+  ]);
 
   useEffect(() => {
     const captureAndDescribe = async (modeOverride?: 'general' | 'read-text' | 'identify-object') => {
@@ -254,7 +332,7 @@ export function VisionScreen() {
           onPress={() => {
             stopAudio();
             closeCamera();
-            router.back();
+            safeGoBack('/dashboard', '/vision');
           }}
           style={styles.compactBtn}
         />
@@ -445,6 +523,15 @@ export function VisionScreen() {
           <AccessibleText variant="body" tone="danger" style={styles.errorBody}>
             {errorMessage}
           </AccessibleText>
+          {selectedImage && !isAnalyzing ? (
+            <AccessibleButton
+              label="Retry Analysis"
+              variant="outline"
+              icon="refresh-outline"
+              onPress={() => reanalyzeWithMode(focusMode)}
+              accessibilityHint="Retries analyzing the captured image with the backend server."
+            />
+          ) : null}
           {cameraPermissionBlocked && Platform.OS !== 'web' ? (
             <AccessibleButton
               label="Open Android Settings"

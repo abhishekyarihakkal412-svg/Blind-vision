@@ -1,4 +1,6 @@
 import { FontScaleOption, SpeechRateOption, SupportedLanguage, ThemeMode } from './accessibility';
+import { ContactMatch } from './emergency';
+import { MemoryNote } from './memory';
 
 export type VoicePermissionStatus =
   | 'unknown'
@@ -30,6 +32,8 @@ export type VoiceRouteTarget =
   | '/accessibility-settings'
   | '/vision'
   | '/navigation'
+  | '/smart-memory'
+  | '/emergency-sos'
   | '/document-reader'
   | '/work-assistant'
   | '/conversation-history'
@@ -44,6 +48,8 @@ export type ScreenId =
   | 'accessibility-settings'
   | 'vision'
   | 'navigation'
+  | 'smart-memory'
+  | 'emergency-sos'
   | 'document-reader'
   | 'work-assistant'
   | 'conversation-history'
@@ -109,6 +115,14 @@ export type VoiceIntentType =
   | 'change_font_size'
   | 'change_speech_rate'
   | 'change_speech_volume'
+  | 'test_speech'
+  | 'call_contact'
+  | 'redial_last'
+  | 'call_select_option'
+  | 'open_emergency_sos'
+  | 'emergency_sos'
+  | 'emergency_stop_sharing'
+  | 'emergency_test_alert'
   | 'toggle_continuous_listening'
   | 'toggle_wake_word'
   | 'explain_current_screen'
@@ -125,6 +139,15 @@ export type VoiceIntentType =
   | 'nav_where_am_i'
   | 'nav_how_far'
   | 'nav_simulate_step'
+  | 'open_smart_memory'
+  | 'memory_save'
+  | 'memory_recall'
+  | 'memory_list_recent'
+  | 'memory_read_latest'
+  | 'memory_update'
+  | 'memory_delete'
+  | 'memory_delete_range'
+  | 'memory_select_option'
   | 'logout'
   | 'tell_time_date'
   | 'help'
@@ -154,6 +177,13 @@ export type VoiceAction =
   | { type: 'set_font_scale'; fontScale: FontScaleOption }
   | { type: 'set_speech_rate'; speechRate: SpeechRateOption }
   | { type: 'set_speech_volume'; volume: number }
+  | { type: 'test_speech' }
+  | { type: 'call_contact'; query: string }
+  | { type: 'redial_last' }
+  | { type: 'call_select_option'; optionIndex?: number; queryText?: string }
+  | { type: 'emergency_sos' }
+  | { type: 'emergency_stop_sharing' }
+  | { type: 'emergency_test_alert' }
   | { type: 'set_continuous_listening'; enabled: boolean }
   | { type: 'set_wake_word'; enabled: boolean }
   | { type: 'create_task'; title: string }
@@ -190,6 +220,14 @@ export type VoiceAction =
   | { type: 'explain_current_screen' }
   | { type: 'confirm_action' }
   | { type: 'cancel_action' }
+  | { type: 'memory_save'; utterance: string }
+  | { type: 'memory_recall'; query: string }
+  | { type: 'memory_list_recent'; category?: string }
+  | { type: 'memory_read_latest' }
+  | { type: 'memory_update'; targetQuery: string; utterance: string }
+  | { type: 'memory_delete'; targetQuery: string }
+  | { type: 'memory_delete_range'; dateFilter: 'today' | 'yesterday' | 'last_week' | 'last_month' }
+  | { type: 'memory_select_option'; optionIndex: number }
   | { type: 'logout' }
   | { type: 'repeat_last' }
   | { type: 'stop_speaking' };
@@ -201,6 +239,9 @@ export interface VoiceConversationContext {
   lastHighContrastChange?: boolean;
   currentScreen?: ScreenId;
   hasPendingConfirmation?: boolean;
+  pendingCallMatches?: ContactMatch[];
+  pendingMemoryMatches?: MemoryNote[];
+  pendingMemoryOperation?: 'read' | 'update' | 'delete';
 }
 
 export interface VoiceCommandResult {
@@ -289,6 +330,9 @@ export interface ScreenActionHandlers {
   navWhereAmI?: () => Promise<ActionExecutionOutcome>;
   navHowFar?: () => Promise<ActionExecutionOutcome>;
   navSimulateStep?: () => Promise<ActionExecutionOutcome>;
+  triggerEmergencySos?: () => Promise<ActionExecutionOutcome>;
+  stopEmergencySharing?: () => Promise<ActionExecutionOutcome>;
+  testEmergencyAlert?: () => Promise<ActionExecutionOutcome>;
   logout?: () => Promise<ActionExecutionOutcome>;
 }
 

@@ -171,7 +171,7 @@ export function processVoiceCommand(
   currentFontScale: FontScaleOption,
   context: VoiceConversationContext = {},
   currentSpeechVolume = 0.85,
-  currentSpeechRate: SpeechRateOption = 1
+  currentSpeechRate: SpeechRateOption = 1.25
 ): VoiceCommandResult {
   const cleaned = rawInput.trim();
   const lower = cleaned.toLowerCase();
@@ -246,6 +246,314 @@ export function processVoiceCommand(
         action: { type: 'cancel_action' },
       };
     }
+  }
+
+  // 0.25 Multiple-contact disambiguation selection ("option 1", "second", "2", or contact name)
+  if (context.pendingCallMatches && context.pendingCallMatches.length > 1) {
+    const cancelMatch = includesAny(lower, [
+      'cancel',
+      'no',
+      'never mind',
+      'stop',
+      'ಬೇಡ',
+      'ರದ್ದು',
+      'नहीं',
+      'रद्द',
+    ]);
+    if (cancelMatch) {
+      return {
+        intent: 'cancel_action',
+        responseText: localizedText(
+          currentLanguage,
+          'Contact selection cancelled.',
+          'ಸಂಪರ್ಕ ಆಯ್ಕೆ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+          'संपर्क चयन रद्द कर दिया गया।'
+        ),
+        action: { type: 'cancel_action' },
+      };
+    }
+
+    const ordinalMap: Array<[string[], number]> = [
+      [['1', 'first', 'one', 'ಮೊದಲ', 'पहला', 'एक'], 1],
+      [['2', 'second', 'two', 'ಎರಡನೇ', 'दूसरा', 'दो'], 2],
+      [['3', 'third', 'three', 'ಮೂರನೇ', 'तीसरा', 'तीन'], 3],
+      [['4', 'fourth', 'four', 'ನಾಲ್ಕನೇ', 'चौथा', 'चार'], 4],
+      [['5', 'fifth', 'five', 'ಐದನೇ', 'पाँचवाँ', 'पांच'], 5],
+    ];
+    for (const [tokens, idx] of ordinalMap) {
+      if (
+        tokens.some(
+          (tok) =>
+            lower === tok ||
+            lower.includes(`option ${tok}`) ||
+            lower.includes(`number ${tok}`) ||
+            lower.includes(`select ${tok}`) ||
+            lower.includes(`call ${tok}`)
+        )
+      ) {
+        return {
+          intent: 'call_select_option',
+          responseText: localizedText(
+            currentLanguage,
+            `Selecting contact option ${idx}.`,
+            `ಸಂಪರ್ಕ ಆಯ್ಕೆ ${idx} ಅನ್ನು ಆಯ್ಕೆ ಮಾಡಲಾಗುತ್ತಿದೆ.`,
+            `संपर्क विकल्प ${idx} चुना जा रहा है।`
+          ),
+          action: { type: 'call_select_option', optionIndex: idx },
+        };
+      }
+    }
+
+    const namePick = context.pendingCallMatches.findIndex((m) =>
+      lower.includes(m.name.toLowerCase())
+    );
+    if (namePick >= 0) {
+      return {
+        intent: 'call_select_option',
+        responseText: localizedText(
+          currentLanguage,
+          `Selecting ${context.pendingCallMatches[namePick].name}.`,
+          `${context.pendingCallMatches[namePick].name} ಆಯ್ಕೆ ಮಾಡಲಾಗುತ್ತಿದೆ.`,
+          `${context.pendingCallMatches[namePick].name} को चुना जा रहा है।`
+        ),
+        action: {
+          type: 'call_select_option',
+          optionIndex: namePick + 1,
+          queryText: cleaned,
+        },
+      };
+    }
+  }
+
+  // 0.3 Multiple-memory disambiguation selection ("option 1", "second", "2", or note title)
+  if (context.pendingMemoryMatches && context.pendingMemoryMatches.length > 1) {
+    const cancelMatch = includesAny(lower, [
+      'cancel',
+      'no',
+      'never mind',
+      'stop',
+      'ಬೇಡ',
+      'ರದ್ದು',
+      'नहीं',
+      'रद्द',
+    ]);
+    if (cancelMatch) {
+      return {
+        intent: 'cancel_action',
+        responseText: localizedText(
+          currentLanguage,
+          'Memory selection cancelled.',
+          'ಮೆಮೊರಿ ಆಯ್ಕೆ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+          'मेमोरी चयन रद्द कर दिया गया।'
+        ),
+        action: { type: 'cancel_action' },
+      };
+    }
+
+    const ordinalMap: Array<[string[], number]> = [
+      [['1', 'first', 'one', 'ಮೊದಲ', 'पहला', 'एक'], 1],
+      [['2', 'second', 'two', 'ಎರಡನೇ', 'दूसरा', 'दो'], 2],
+      [['3', 'third', 'three', 'ಮೂರನೇ', 'तीसरा', 'तीन'], 3],
+      [['4', 'fourth', 'four', 'ನಾಲ್ಕನೇ', 'चौथा', 'चार'], 4],
+      [['5', 'fifth', 'five', 'ಐದನೇ', 'पाँचवाँ', 'पांच'], 5],
+    ];
+    for (const [tokens, idx] of ordinalMap) {
+      if (
+        tokens.some(
+          (tok) =>
+            lower === tok ||
+            lower.includes(`option ${tok}`) ||
+            lower.includes(`number ${tok}`) ||
+            lower.includes(`select ${tok}`) ||
+            lower.includes(`note ${tok}`)
+        )
+      ) {
+        return {
+          intent: 'memory_select_option',
+          responseText: localizedText(
+            currentLanguage,
+            `Selecting memory option ${idx}.`,
+            `ಮೆಮೊರಿ ಆಯ್ಕೆ ${idx} ಅನ್ನು ಆಯ್ಕೆ ಮಾಡಲಾಗುತ್ತಿದೆ.`,
+            `मेमोरी विकल्प ${idx} चुना जा रहा है।`
+          ),
+          action: { type: 'memory_select_option', optionIndex: idx },
+        };
+      }
+    }
+
+    const titlePick = context.pendingMemoryMatches.findIndex((m) =>
+      lower.includes(m.title.toLowerCase())
+    );
+    if (titlePick >= 0) {
+      return {
+        intent: 'memory_select_option',
+        responseText: localizedText(
+          currentLanguage,
+          `Selecting ${context.pendingMemoryMatches[titlePick].title}.`,
+          `${context.pendingMemoryMatches[titlePick].title} ಆಯ್ಕೆ ಮಾಡಲಾಗುತ್ತಿದೆ.`,
+          `${context.pendingMemoryMatches[titlePick].title} को चुना जा रहा है।`
+        ),
+        action: {
+          type: 'memory_select_option',
+          optionIndex: titlePick + 1,
+        },
+      };
+    }
+  }
+
+  // 0.5 Emergency SOS & Live Location Sharing (high priority, before navigation & "help")
+  if (
+    includesAny(lower, [
+      'stop emergency',
+      'stop sos',
+      'stop location sharing',
+      'stop sharing location',
+      'stop sharing',
+      'cancel emergency',
+      'ತುರ್ತು ಹಂಚಿಕೆ ನಿಲ್ಲಿಸಿ',
+      'ಲೊಕೇಶನ್ ಹಂಚಿಕೆ ನಿಲ್ಲಿಸಿ',
+      'आपातकालीन साझा करना बंद',
+      'लोकेशन शेयरिंग बंद',
+    ])
+  ) {
+    return {
+      intent: 'emergency_stop_sharing',
+      responseText: localizedText(
+        currentLanguage,
+        'Stopping live location sharing.',
+        'ಲೈವ್ ಸ್ಥಳ ಹಂಚಿಕೆಯನ್ನು ನಿಲ್ಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'लाइव लोकेशन शेयरिंग रोकी जा रही है।'
+      ),
+      action: { type: 'emergency_stop_sharing' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'test emergency alert',
+      'test sos alert',
+      'test emergency',
+      'ತುರ್ತು ಪರೀಕ್ಷೆ',
+      'आपातकालीन जांच',
+    ])
+  ) {
+    return {
+      intent: 'emergency_test_alert',
+      responseText: localizedText(
+        currentLanguage,
+        'Running safe emergency alert test.',
+        'ಸುರಕ್ಷಿತ ತುರ್ತು ಎಚ್ಚರಿಕೆ ಪರೀಕ್ಷೆ ನಡೆಸಲಾಗುತ್ತಿದೆ.',
+        'सुरक्षित आपातकालीन अलर्ट जांच की जा रही है।'
+      ),
+      action: { type: 'emergency_test_alert' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'open emergency',
+      'emergency contacts',
+      'emergency settings',
+      'sos settings',
+      'trusted contacts',
+      'ತುರ್ತು ಸಂಪರ್ಕಗಳು',
+      'आपातकालीन संपर्क',
+    ])
+  ) {
+    return {
+      intent: 'open_emergency_sos',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Emergency SOS and Trusted Contacts.',
+        'ತುರ್ತು SOS ಮತ್ತು ನಂಬಿಕಸ್ಥ ಸಂಪರ್ಕಗಳನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'आपातकालीन SOS और विश्वसनीय संपर्क खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/emergency-sos' },
+      suggestedRoute: '/emergency-sos',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'visionmate, emergency',
+      'visionmate emergency',
+      'i need help',
+      'send my location to my family',
+      'send my location',
+      'share my live location',
+      'emergency sos',
+      'sos',
+      'ತುರ್ತು ಸಹಾಯ',
+      'ನನಗೆ ಸಹಾಯ ಬೇಕು',
+      'ಕುಟುಂಬಕ್ಕೆ ಸ್ಥಳ ಕಳುಹಿಸಿ',
+      'मुझे मदद चाहिए',
+      'परिवार को लोकेशन भेजें',
+      'आपातकाल',
+    ]) ||
+    lower.replace(/[.!?,]+$/g, '').trim() === 'emergency'
+  ) {
+    return {
+      intent: 'emergency_sos',
+      responseText: localizedText(
+        currentLanguage,
+        'Emergency SOS requested. Say yes to confirm notifying your trusted family contacts with your current location, or say no to cancel.',
+        'ತುರ್ತು SOS ವಿನಂತಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಕುಟುಂಬದವರಿಗೆ ಪ್ರಸ್ತುತ ಸ್ಥಳವನ್ನು ಕಳುಹಿಸಲು ಹೌದು ಎಂದು ಹೇಳಿ, ಅಥವಾ ಬೇಡ ಎಂದು ಹೇಳಿ.',
+        'आपातकालीन SOS का अनुरोध किया गया है। अपने परिवार को वर्तमान स्थान भेजने की पुष्टि के लिए हाँ कहें या नहीं कहें।'
+      ),
+      action: { type: 'emergency_sos' },
+      suggestedRoute: '/emergency-sos',
+      requiresConfirmation: true,
+    };
+  }
+
+  // 0.6 Voice-Controlled Contact Calling & Redial
+  if (
+    includesAny(lower, [
+      'redial last number',
+      'redial last',
+      'redial',
+      'call last number',
+      'ಮರುಕರೆ ಮಾಡಿ',
+      'ಕೊನೆಯ ಸಂಖ್ಯೆಗೆ ಕರೆ',
+      'पिछला नंबर दोबारा',
+      'रीडायल',
+    ])
+  ) {
+    return {
+      intent: 'redial_last',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking last dialed contact.',
+        'ಕೊನೆಯ ಕರೆ ಮಾಡಿದ ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'पिछले डायल किए गए संपर्क की जाँच की जा रही है।'
+      ),
+      action: { type: 'redial_last' },
+    };
+  }
+
+  const enCallMatch = cleaned.match(
+    /^(?:please\s+)?(?:call|dial|phone|ring)\s+(?:my\s+)?(.+?)[.!?]*$/i
+  );
+  const knCallMatch = cleaned.match(/^(.+?)(?:\s+ಅವರಿಗೆ|\s+ಗೆ|\s+ನ್ನು)?\s+ಕರೆ\s+ಮಾಡಿ[.!?]*$/i);
+  const hiCallMatch = cleaned.match(/^(.+?)\s+को\s+(?:कॉल|फोन)\s+(?:करो|लगाओ|कीजिए)[.!?]*$/i);
+  const extractedCallQuery =
+    enCallMatch?.[1]?.trim() ||
+    knCallMatch?.[1]?.trim() ||
+    hiCallMatch?.[1]?.trim() ||
+    '';
+
+  if (extractedCallQuery) {
+    return {
+      intent: 'call_contact',
+      responseText: localizedText(
+        currentLanguage,
+        `Searching saved contacts for ${extractedCallQuery}.`,
+        `${extractedCallQuery} ಸಂಪರ್ಕವನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.`,
+        `${extractedCallQuery} को संपर्कों में खोजा जा रहा है।`
+      ),
+      action: { type: 'call_contact', query: extractedCallQuery },
+      params: { contactQuery: extractedCallQuery },
+    };
   }
 
   // 0.75 Smart Voice Navigation Commands (multilingual, before generic screen help & fallback)
@@ -694,27 +1002,39 @@ export function processVoiceCommand(
   }
 
   // 2. Navigation: Go back / Go home
+  const strippedPunct = lower.replace(/[.!?,]+$/g, '').trim();
   if (
+    strippedPunct === 'back' ||
+    strippedPunct === 'previous' ||
     includesAny(lower, [
       'go back',
       'previous screen',
+      'previous page',
+      'return to previous screen',
+      'return to previous page',
+      'return to the previous screen',
+      'return to the previous page',
       'navigate back',
       'return back',
       'ಹಿಂದಕ್ಕೆ ಹೋಗಿ',
       'ಹಿಂದೆ ಹೋಗಿ',
       'ಹಿಂದಿನ ಪರದೆ',
+      'ಹಿಂದೆ',
+      'ವಾಪಸ್',
       'पीछे जाओ',
       'वापस जाओ',
       'पिछली स्क्रीन',
+      'पिछला पेज',
+      'वापस',
     ])
   ) {
     return {
       intent: 'go_back',
       responseText: localizedText(
         currentLanguage,
-        'Going back to the previous screen.',
-        'ಹಿಂದಿನ ಪರದೆಗೆ ಹಿಂತಿರುಗಲಾಗುತ್ತಿದೆ.',
-        'पिछली स्क्रीन पर वापस जा रहे हैं।'
+        'Going back.',
+        'ಹಿಂದಕ್ಕೆ ಹೋಗಲಾಗುತ್ತಿದೆ.',
+        'पीछे जा रहे हैं।'
       ),
       action: { type: 'go_back' },
     };
@@ -750,6 +1070,7 @@ export function processVoiceCommand(
   if (
     !includesAny(lower, ['paragraph', 'description', 'ಪ್ಯಾರಾ', 'ವಿವರಣೆ', 'पैराग्राफ', 'विवरण']) &&
     includesAny(lower, [
+      'repeat instructions',
       'repeat that',
       'say that again',
       'say again',
@@ -1027,6 +1348,82 @@ export function processVoiceCommand(
 
   if (
     includesAny(lower, [
+      'test speech',
+      'test voice',
+      'test speech rate',
+      'ಧ್ವನಿ ಪರೀಕ್ಷಿಸಿ',
+      'आवाज़ की जाँच',
+    ])
+  ) {
+    return {
+      intent: 'test_speech',
+      responseText: localizedText(
+        currentLanguage,
+        'Testing speech playback.',
+        'ಧ್ವನಿ ವೇಗವನ್ನು ಪರೀಕ್ಷಿಸಲಾಗುತ್ತಿದೆ.',
+        'बोलने की गति की जाँच की जा रही है।'
+      ),
+      action: { type: 'test_speech' },
+    };
+  }
+
+  const explicitRateMatch = lower.match(
+    /(0\.75|1\.75|1\.25|2(?:\.0)?|1(?:\.0)?)\s*x?\b/
+  );
+  if (
+    (explicitRateMatch &&
+      includesAny(lower, [
+        'speech',
+        'rate',
+        'speed',
+        'voice',
+        'ವೇಗ',
+        'गति',
+      ])) ||
+    includesAny(lower, [
+      'maximum speed',
+      'max speed',
+      'slightly fast',
+      'speech rate to',
+      'speech speed to',
+    ])
+  ) {
+    let nextRate: SpeechRateOption = currentSpeechRate;
+    if (explicitRateMatch) {
+      const parsed = Number(explicitRateMatch[1]);
+      if (parsed === 0.75) nextRate = 0.75;
+      else if (parsed === 1) nextRate = 1;
+      else if (parsed === 1.25) nextRate = 1.25;
+      else if (parsed === 1.75) nextRate = 1.75;
+      else if (parsed === 2) nextRate = 2;
+    } else if (includesAny(lower, ['maximum', 'max speed'])) {
+      nextRate = 2;
+    } else if (lower.includes('slightly fast')) {
+      nextRate = 1.25;
+    } else if (lower.includes('faster')) {
+      nextRate = 1.75;
+    } else if (lower.includes('normal')) {
+      nextRate = 1;
+    } else if (includesAny(lower, ['slow', 'ನಿಧಾನ', 'धीरे'])) {
+      nextRate = 0.75;
+    }
+
+    const rateLabel =
+      nextRate === 2 ? '2x' : nextRate === 1 ? '1x' : `${nextRate}x`;
+    return {
+      intent: 'change_speech_rate',
+      responseText: localizedText(
+        currentLanguage,
+        `Speech rate changed to ${rateLabel}.`,
+        `ಧ್ವನಿ ವೇಗವನ್ನು ${rateLabel} ಗೆ ಬದಲಾಯಿಸಲಾಗಿದೆ.`,
+        `बोलने की गति ${rateLabel} पर बदल दी गई है।`
+      ),
+      action: { type: 'set_speech_rate', speechRate: nextRate },
+    };
+  }
+
+  if (
+    includesAny(lower, [
       'speech rate',
       'speech speed',
       'speak faster',
@@ -1037,19 +1434,21 @@ export function processVoiceCommand(
       'धीरे बोलें',
     ])
   ) {
-    const rates: SpeechRateOption[] = [0.75, 1, 1.25];
-    const idx = rates.indexOf(currentSpeechRate);
+    const rates: SpeechRateOption[] = [0.75, 1, 1.25, 1.75, 2];
+    const idx = Math.max(0, rates.indexOf(currentSpeechRate));
     const slower = includesAny(lower, ['slower', 'slow', 'ನಿಧಾನ', 'धीरे']);
     const nextRate = slower
       ? rates[Math.max(0, idx - 1)]
       : rates[Math.min(rates.length - 1, idx + 1)];
+    const rateLabel =
+      nextRate === 2 ? '2x' : nextRate === 1 ? '1x' : `${nextRate}x`;
     return {
       intent: 'change_speech_rate',
       responseText: localizedText(
         currentLanguage,
-        `Speech speed set to ${nextRate}x.`,
-        `ಧ್ವನಿ ವೇಗವನ್ನು ${nextRate}x ಗೆ ಹೊಂದಿಸಲಾಗಿದೆ.`,
-        `बोलने की गति ${nextRate}x पर सेट की गई है।`
+        `Speech rate changed to ${rateLabel}.`,
+        `ಧ್ವನಿ ವೇಗವನ್ನು ${rateLabel} ಗೆ ಬದಲಾಯಿಸಲಾಗಿದೆ.`,
+        `बोलने की गति ${rateLabel} पर बदल दी गई है।`
       ),
       action: { type: 'set_speech_rate', speechRate: nextRate },
     };
@@ -1245,6 +1644,224 @@ export function processVoiceCommand(
           ? 'Text size is already at standard (1.0x).'
           : `Text size adjusted to ${nextScale}x.`,
       action: { type: 'set_font_scale', fontScale: nextScale },
+    };
+  }
+
+  // 7.5 Smart Memory (Voice notes, natural-language recall, memory management)
+  if (
+    includesAny(lower, [
+      'open smart memory',
+      'smart memory',
+      'my memories',
+      'open memory',
+      'ಸ್ಮಾರ್ಟ್ ಮೆಮೊರಿ',
+      'स्मार्ट मेमोरी',
+      'मेरी यादें',
+    ]) &&
+    !includesAny(lower, ['save', 'remember', 'delete', 'update', 'find', 'what', 'show my recent'])
+  ) {
+    return {
+      intent: 'open_smart_memory',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening Smart Memory.',
+        'ಸ್ಮಾರ್ಟ್ ಮೆಮೊರಿ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'स्मार्ट मेमोरी खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/smart-memory' },
+      suggestedRoute: '/smart-memory',
+    };
+  }
+
+  // Delete notes by date range ("Delete all notes from last month")
+  if (
+    includesAny(lower, ['delete all notes', 'delete notes from', 'clear notes from', 'ನೋಟ್ಸ್ ಅಳಿಸಿ', 'नोट्स हटाओ']) &&
+    includesAny(lower, ['last month', 'yesterday', 'today', 'last week', 'ಹಿಂದಿನ ತಿಂಗಳ', 'ನಿನ್ನೆ', 'पिछले महीने', 'कल'])
+  ) {
+    const dateFilter = includesAny(lower, ['last month', 'ಹಿಂದಿನ ತಿಂಗಳ', 'पिछले महीने'])
+      ? 'last_month'
+      : includesAny(lower, ['last week', 'ಹಿಂದಿನ ವಾರ', 'पिछले हफ्ते'])
+        ? 'last_week'
+        : includesAny(lower, ['yesterday', 'ನಿನ್ನೆ', 'कल'])
+          ? 'yesterday'
+          : 'today';
+    return {
+      intent: 'memory_delete_range',
+      responseText: localizedText(
+        currentLanguage,
+        `Checking notes from ${dateFilter.replace('_', ' ')} to delete.`,
+        'ಅಳಿಸಲು ನೋಟ್ಸ್ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'हटाने के लिए नोट्स देखे जा रहे हैं।'
+      ),
+      action: { type: 'memory_delete_range', dateFilter },
+    };
+  }
+
+  // Delete single memory ("Delete my old assignment note")
+  if (
+    includesAny(lower, ['delete my ', 'delete note', 'delete memory', 'remove note', 'remove memory', 'ನೋಟ್ ಅಳಿಸಿ', 'नोट हटाओ']) &&
+    !includesAny(lower, ['document', 'pdf'])
+  ) {
+    const targetQuery = cleaned
+      .replace(/^(?:please\s+)?(?:delete|remove)\s+(?:my\s+|the\s+)?(?:note|memory)?\s*/i, '')
+      .replace(/\s+(?:note|memory)$/i, '')
+      .trim();
+    return {
+      intent: 'memory_delete',
+      responseText: localizedText(
+        currentLanguage,
+        'Finding the memory you want to delete.',
+        'ಅಳಿಸಲು ಬೇಕಾದ ಮೆಮೊರಿಯನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.',
+        'हटाने के लिए मेमोरी खोजी जा रही है।'
+      ),
+      action: { type: 'memory_delete', targetQuery: targetQuery || cleaned },
+    };
+  }
+
+  // Update memory ("Update Rahul's phone number to 9988776655" / "Update Rahul's phone number")
+  if (
+    includesAny(lower, ['update ', 'change ', 'ಅಪ್ಡೇಟ್', 'अपडेट', 'बदलो']) &&
+    includesAny(lower, ['phone number', 'number', 'address', 'note', 'memory', 'deadline', 'ಫೋನ್', 'ನೋಟ್', 'नंबर', 'नोट'])
+  ) {
+    const targetQuery = cleaned
+      .replace(/^(?:please\s+)?(?:update|change)\s+(?:my\s+)?/i, '')
+      .split(/\s+(?:to|with)\s+/i)[0]
+      .trim();
+    return {
+      intent: 'memory_update',
+      responseText: localizedText(
+        currentLanguage,
+        'Finding the memory to update.',
+        'ಅಪ್ಡೇಟ್ ಮಾಡಲು ಮೆಮೊರಿಯನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.',
+        'अपडेट करने के लिए मेमोरी खोजी जा रही है।'
+      ),
+      action: { type: 'memory_update', targetQuery: targetQuery || cleaned, utterance: cleaned },
+    };
+  }
+
+  // Read latest note
+  if (
+    includesAny(lower, [
+      'read my latest note',
+      'read latest note',
+      'read my last note',
+      'latest memory',
+      'ಇತ್ತೀಚಿನ ನೋಟ್ ಓದಿ',
+      'नवीनतम नोट पढ़ो',
+    ])
+  ) {
+    return {
+      intent: 'memory_read_latest',
+      responseText: localizedText(
+        currentLanguage,
+        'Reading your latest saved memory.',
+        'ನಿಮ್ಮ ಇತ್ತೀಚಿನ ಉಳಿಸಿದ ಮೆಮೊರಿಯನ್ನು ಓದಲಾಗುತ್ತಿದೆ.',
+        'आपकी नवीनतम सेव की गई मेमोरी पढ़ी जा रही है।'
+      ),
+      action: { type: 'memory_read_latest' },
+    };
+  }
+
+  // List recent notes / saved addresses / contacts / important notes
+  if (
+    includesAny(lower, [
+      'show my recent notes',
+      'show recent notes',
+      'recent memories',
+      'find my saved addresses',
+      'show my saved addresses',
+      'saved addresses',
+      'saved contacts',
+      'important notes',
+      'important memories',
+      'ಇತ್ತೀಚಿನ ನೋಟ್ಸ್ ತೋರಿಸಿ',
+      'हाल के नोट्स दिखाओ',
+    ])
+  ) {
+    const category = includesAny(lower, ['address', 'ವಿಳಾಸ', 'पता'])
+      ? 'Addresses and Locations'
+      : includesAny(lower, ['contact', 'phone', 'ಸಂಪರ್ಕ', 'संपर्क'])
+        ? 'Contacts and Phone Numbers'
+        : undefined;
+    return {
+      intent: 'memory_list_recent',
+      responseText: localizedText(
+        currentLanguage,
+        'Checking your saved memories.',
+        'ನಿಮ್ಮ ಉಳಿಸಿದ ಮೆಮೊರಿಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'आपकी सेव की गई मेमोरी देखी जा रही हैं।'
+      ),
+      action: { type: 'memory_list_recent', category },
+    };
+  }
+
+  // Save a memory via voice ("Remember ...", "Save my ...", "Save this information ...")
+  if (
+    (includesAny(lower, [
+      'remember ',
+      'save this information',
+      'save this as an important note',
+      'save my ',
+      'save note',
+      'note that ',
+      'ನೆನಪಿಟ್ಟುಕೊಳ್ಳಿ',
+      'ನೆನಪಿಡಿ',
+      'ಉಳಿಸಿ',
+      'याद रखो',
+      'याद रखना',
+      'सेव करो',
+    ]) ||
+      /^remember\b/i.test(cleaned)) &&
+    !includesAny(lower, ['what ', 'which ', 'when ', 'where ', 'find ', 'did i save', 'i saved']) &&
+    !includesAny(lower, ['resume', 'document', 'pdf', 'emergency'])
+  ) {
+    return {
+      intent: 'memory_save',
+      responseText: localizedText(
+        currentLanguage,
+        'Preparing your memory note.',
+        'ನಿಮ್ಮ ಮೆಮೊರಿ ನೋಟ್ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ.',
+        'आपका मेमोरी नोट तैयार किया जा रहा है।'
+      ),
+      action: { type: 'memory_save', utterance: cleaned },
+    };
+  }
+
+  // Natural-language personal recall
+  if (
+    includesAny(lower, [
+      'did i save',
+      'i saved',
+      'i told you',
+      'saved yesterday',
+      'saved today',
+      'saved last week',
+      'saved about',
+      'find the note about',
+      'find note about',
+      'show me everything i saved',
+      'important information did i save',
+      'assignment deadline',
+      'phone number',
+      'contact number',
+      'what address',
+      'ಯಾವ ಫೋನ್ ನಂಬರ್',
+      'ನಿನ್ನೆ ಉಳಿಸಿದ',
+      'मेमोरी खोजें',
+      'कल सेव किया',
+      'फ़ोन नंबर क्या',
+    ]) &&
+    !includesAny(lower, ['call ', 'ಕರೆ ', 'कॉल '])
+  ) {
+    return {
+      intent: 'memory_recall',
+      responseText: localizedText(
+        currentLanguage,
+        'Searching your saved memories.',
+        'ನಿಮ್ಮ ಉಳಿಸಿದ ಮೆಮೊರಿಗಳಲ್ಲಿ ಹುಡುಕಲಾಗುತ್ತಿದೆ.',
+        'आपकी सेव की गई मेमोरी में खोजा जा रहा है।'
+      ),
+      action: { type: 'memory_recall', query: cleaned },
     };
   }
 
@@ -2208,6 +2825,30 @@ export function processVoiceCommand(
       ),
       action: { type: 'navigate', route: '/profile' },
       suggestedRoute: '/profile',
+    };
+  }
+
+  if (
+    includesAny(lower, [
+      'restart tutorial',
+      'start tutorial',
+      'open tutorial',
+      'replay onboarding',
+      'open onboarding',
+      'ಟ್ಯುಟೋರಿಯಲ್',
+      'ट्यूटोरियल',
+    ])
+  ) {
+    return {
+      intent: 'open_dashboard',
+      responseText: localizedText(
+        currentLanguage,
+        'Opening the voice-guided tutorial.',
+        'ಧ್ವನಿ-ಮಾರ್ಗದರ್ಶಿತ ಟ್ಯುಟೋರಿಯಲ್ ತೆರೆಯಲಾಗುತ್ತಿದೆ.',
+        'वॉइस-गाइडेड ट्यूटोरियल खोल रहे हैं।'
+      ),
+      action: { type: 'navigate', route: '/onboarding' },
+      suggestedRoute: '/onboarding',
     };
   }
 

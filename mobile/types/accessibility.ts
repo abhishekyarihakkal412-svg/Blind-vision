@@ -6,7 +6,7 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 
 export type FontScaleOption = 1 | 1.2 | 1.4 | 1.6;
 
-export type SpeechRateOption = 0.75 | 1 | 1.25;
+export type SpeechRateOption = 0.75 | 1 | 1.25 | 1.75 | 2;
 
 export type SupportedLanguage = 'en' | 'kn' | 'hi';
 
@@ -21,6 +21,9 @@ export interface AccessibilitySettings {
   reduceMotion: boolean;
   voiceFirstStartup?: boolean;
   wakeWordEnabled?: boolean;
+  volumeUpCaptureEnabled?: boolean;
+  doubleVolumeUpOpenEnabled?: boolean;
+  volumeDownRepeatEnabled?: boolean;
   language: SupportedLanguage;
 }
 

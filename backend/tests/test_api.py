@@ -698,7 +698,482 @@ async def test_nearby_strict_radius_expansion_google_and_osm(
         },
     )
     assert none_res.status_code == 200
-    assert seen_radii == [500, 1000, 2000]
+    assert seen_radii == [500, 1000, 2000, 10000, 50000]
     assert none_res.json()["places"] == []
-    assert none_res.json()["search_radius_meters"] == 2000
-    assert "no nearby atm" in none_res.json()["clarification_message"].lower()
+    assert none_res.json()["search_radius_meters"] == 50000
+    assert "within 50 kilometres" in none_res.json()["clarification_message"].lower()
+
+
+@pytest.mark.anyio
+async def test_speech_rate_2x_disclaimer_and_emergency_sos_flow(
+    client: httpx.AsyncClient,
+):
+    reg_res = await client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Kiran Shetty",
+            "email": "kiran@example.com",
+            "password": "StrongPassword123",
+            "preferred_language": "en",
+        },
+    )
+    assert reg_res.status_code == 201
+    token = reg_res.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Default speech_rate is 1.25; updating to 2x & 1.75x succeeds
+    pref_default = await client.get("/api/preferences", headers=headers)
+    assert pref_default.status_code == 200
+    assert pref_default.json()["speech_rate"] == 1.25
+
+    pref_2x = await client.put(
+        "/api/preferences",
+        headers=headers,
+        json={
+            "theme_mode": "dark",
+            "high_contrast": False,
+            "font_scale": 1,
+            "voice_feedback_enabled": True,
+            "speech_rate": 2,
+            "haptic_feedback_enabled": True,
+            "reduce_motion": False,
+            "language": "en",
+        },
+    )
+    assert pref_2x.status_code == 200
+    assert pref_2x.json()["speech_rate"] == 2
+
+    # Navigation route includes required Assistive Navigation Disclaimer wording
+    from app.services import navigation_service
+
+    route_res = await client.post(
+        "/api/navigation/route",
+        json={
+            "origin_lat": 15.3647,
+            "origin_lng": 75.124,
+            "dest_lat": 15.368,
+            "dest_lng": 75.126,
+            "dest_name": "City Hospital",
+            "language": "en",
+        },
+    )
+    # Even if offline or OSM fallback responds or raises 503, verify direct notice helper text
+    safety, _ = navigation_service.get_navigation_safety_notices("en")
+    assert "curbs, stairs, holes, or moving vehicles" in safety
+    assert "safe to cross" in safety
+    assert "Orientation and Mobility" in safety
+    assert route_res.status_code in (200, 503)
+
+    # Voice command classification for calling, SOS, and 2x speech rate
+    cmd_call = await client.post(
+        "/api/assistant/command",
+        headers=headers,
+        json={"command": "Call Abhishek", "language": "en"},
+    )
+    assert cmd_call.status_code == 200
+    assert cmd_call.json()["intent"] == "call_contact"
+    assert cmd_call.json()["params"]["contactQuery"] == "Abhishek"
+
+    cmd_sos = await client.post(
+        "/api/assistant/command",
+        headers=headers,
+        json={"command": "Send my location to my family", "language": "en"},
+    )
+    assert cmd_sos.status_code == 200
+    assert cmd_sos.json()["intent"] == "emergency_sos"
+    assert cmd_sos.json()["requires_confirmation"] is True
+
+    cmd_rate = await client.post(
+        "/api/assistant/command",
+        headers=headers,
+        json={"command": "Set speech rate to 2x", "language": "en"},
+    )
+    assert cmd_rate.status_code == 200
+    assert cmd_rate.json()["intent"] == "change_speech_rate"
+    assert cmd_rate.json()["params"]["speechRate"] == 2
+
+    # Emergency contacts, consent, test alert, start SOS, location update, and stop
+    contact_res = await client.post(
+        "/api/emergency/contacts",
+        headers=headers,
+        json={
+            "name": "Ramesh Shetty",
+            "phone": "+919876543210",
+            "relationship": "Father",
+            "source": "manual",
+        },
+    )
+    assert contact_res.status_code == 201
+    contact_id = contact_res.json()["id"]
+
+    # Starting SOS without explicit consent must be rejected (400)
+    denied_sos = await client.post(
+        "/api/emergency/sos/start",
+        headers=headers,
+        json={
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "duration_minutes": 30,
+            "consent_confirmed": False,
+        },
+    )
+    assert denied_sos.status_code == 400
+
+    # Enable consent in preferences
+    epref_res = await client.put(
+        "/api/emergency/preferences",
+        headers=headers,
+        json={
+            "location_sharing_consent": True,
+            "share_duration_minutes": 30,
+            "require_voice_confirmation": True,
+            "allow_direct_sos_button": False,
+            "custom_message": "Please call me immediately.",
+        },
+    )
+    assert epref_res.status_code == 200
+    assert epref_res.json()["location_sharing_consent"] is True
+
+    # Safe test alert passes without creating an active SOS session
+    test_res = await client.post("/api/emergency/sos/test", headers=headers)
+    assert test_res.status_code == 200
+    assert test_res.json()["ready"] is True
+    assert test_res.json()["contacts_count"] == 1
+
+    # Start authenticated SOS live location session
+    start_res = await client.post(
+        "/api/emergency/sos/start",
+        headers=headers,
+        json={
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "accuracy_meters": 12.0,
+            "duration_minutes": 30,
+            "consent_confirmed": True,
+        },
+    )
+    assert start_res.status_code == 201
+    sos_data = start_res.json()
+    session_id = sos_data["session_id"]
+    assert sos_data["is_active"] is True
+    assert "https://www.google.com/maps?q=15.364700,75.124000" == sos_data["map_url"]
+    assert len(sos_data["notified_contacts"]) == 1
+
+    # Update live GPS location
+    loc_res = await client.post(
+        f"/api/emergency/sos/{session_id}/location",
+        headers=headers,
+        json={"latitude": 15.3652, "longitude": 75.1245, "accuracy_meters": 9.0},
+    )
+    assert loc_res.status_code == 200
+    assert "15.365200,75.124500" in loc_res.json()["map_url"]
+
+    # Active session visible only to owner
+    active_res = await client.get("/api/emergency/sos/active", headers=headers)
+    assert active_res.status_code == 200
+    assert active_res.json()["session_id"] == session_id
+
+    # Stop sharing clears temporary coordinates & deactivates session
+    stop_res = await client.post(f"/api/emergency/sos/{session_id}/stop", headers=headers)
+    assert stop_res.status_code == 200
+    assert stop_res.json()["is_active"] is False
+    assert stop_res.json()["map_url"] == ""
+
+    del_res = await client.delete(f"/api/emergency/contacts/{contact_id}", headers=headers)
+    assert del_res.status_code == 204
+
+
+@pytest.mark.anyio
+async def test_smart_memory_end_to_end_and_isolation(client):
+    from datetime import datetime, timedelta, timezone
+    from app.core.database import get_database
+    from app.models.collections import MEMORIES_COLLECTION
+
+    # Register primary user
+    reg1 = await client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Memory Owner",
+            "email": "memory_owner@example.com",
+            "password": "Password123!",
+            "preferred_language": "en",
+        },
+    )
+    assert reg1.status_code == 201
+    token1 = reg1.json()["access_token"]
+    headers1 = {"Authorization": f"Bearer {token1}"}
+
+    # Register second user to verify strict user isolation
+    reg2 = await client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Other User",
+            "email": "other_user@example.com",
+            "password": "Password123!",
+            "preferred_language": "en",
+        },
+    )
+    assert reg2.status_code == 201
+    headers2 = {"Authorization": f"Bearer {reg2.json()['access_token']}"}
+
+    # TEST 1: Extract & save Rahul's phone number, then recall it
+    ext_res = await client.post(
+        "/api/memory/extract",
+        headers=headers1,
+        json={"utterance": "Remember Rahul's phone number is 9876543210.", "language": "en"},
+    )
+    assert ext_res.status_code == 200
+    draft = ext_res.json()
+    assert draft["category"] == "Contacts and Phone Numbers"
+
+    create1 = await client.post(
+        "/api/memory/create",
+        headers=headers1,
+        json={
+            "title": draft["title"],
+            "content": draft["content"],
+            "category": draft["category"],
+            "keywords": draft["keywords"],
+            "is_important": False,
+        },
+    )
+    assert create1.status_code == 201
+    rahul_id = create1.json()["memory_id"]
+
+    q1 = await client.post(
+        "/api/memory/search",
+        headers=headers1,
+        json={"query": "What is Rahul's phone number?", "language": "en"},
+    )
+    assert q1.status_code == 200
+    assert "9876543210" in q1.json()["answer_text"]
+
+    # Isolation: user 2 cannot read or search user 1's memory
+    iso_get = await client.get(f"/api/memory/{rahul_id}", headers=headers2)
+    assert iso_get.status_code == 404
+    iso_search = await client.post(
+        "/api/memory/search",
+        headers=headers2,
+        json={"query": "What is Rahul's phone number?", "language": "en"},
+    )
+    assert iso_search.status_code == 200
+    assert iso_search.json()["matches"] == []
+
+    # TEST 2: Address saved yesterday
+    addr_res = await client.post(
+        "/api/memory/create",
+        headers=headers1,
+        json={
+            "title": "College Address",
+            "content": "BVB Engineering College, Vidyanagar, Hubballi",
+            "category": "Addresses and Locations",
+            "keywords": ["college", "address", "hubballi"],
+            "is_important": True,
+        },
+    )
+    assert addr_res.status_code == 201
+    addr_id = addr_res.json()["memory_id"]
+    yesterday_iso = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    db = get_database()
+    await db[MEMORIES_COLLECTION].update_one(
+        {"memory_id": addr_id},
+        {"$set": {"created_at": yesterday_iso, "updated_at": yesterday_iso}},
+    )
+
+    q2 = await client.post(
+        "/api/memory/search",
+        headers=headers1,
+        json={"query": "What address did I save yesterday?", "language": "en"},
+    )
+    assert q2.status_code == 200
+    assert "Vidyanagar" in q2.json()["answer_text"]
+
+    # TEST 3: Assignment deadline
+    await client.post(
+        "/api/memory/create",
+        headers=headers1,
+        json={
+            "title": "Assignment Deadline",
+            "content": "My assignment is due on Friday at 5 PM.",
+            "category": "Education and Study Notes",
+            "keywords": ["assignment", "deadline", "friday"],
+            "is_important": True,
+        },
+    )
+    q3 = await client.post(
+        "/api/memory/search",
+        headers=headers1,
+        json={"query": "What was the assignment deadline I told you?", "language": "en"},
+    )
+    assert q3.status_code == 200
+    assert "Friday" in q3.json()["answer_text"]
+
+    # TEST 4: Missing information
+    q4 = await client.post(
+        "/api/memory/search",
+        headers=headers1,
+        json={"query": "What is my passport PIN?", "language": "en"},
+    )
+    assert q4.status_code == 200
+    assert q4.json()["matches"] == []
+    assert "couldn't find" in q4.json()["answer_text"].lower()
+
+    # TEST 5: Similar notes trigger clarification
+    await client.post(
+        "/api/memory/create",
+        headers=headers1,
+        json={
+            "title": "Doctor Appointment Alpha",
+            "content": "City Clinic visit on Tuesday morning.",
+            "category": "Tasks and Reminders",
+            "keywords": ["doctor", "clinic", "visit"],
+        },
+    )
+    await client.post(
+        "/api/memory/create",
+        headers=headers1,
+        json={
+            "title": "Doctor Appointment Beta",
+            "content": "Dental Clinic visit on Wednesday evening.",
+            "category": "Tasks and Reminders",
+            "keywords": ["doctor", "clinic", "visit"],
+        },
+    )
+    q5 = await client.post(
+        "/api/memory/search",
+        headers=headers1,
+        json={"query": "doctor clinic visit", "language": "en"},
+    )
+    assert q5.status_code == 200
+    assert q5.json()["multiple_matches"] is True
+    assert len(q5.json()["matches"]) >= 2
+
+    # TEST 6: Update Rahul's phone number
+    upd_res = await client.put(
+        f"/api/memory/{rahul_id}",
+        headers=headers1,
+        json={"content": "Rahul's new phone number is 9123456789"},
+    )
+    assert upd_res.status_code == 200
+    assert "9123456789" in upd_res.json()["content"]
+
+    # Conflict-safe sync: stale local update must NOT overwrite newer server record
+    stale_time = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    sync_res = await client.post(
+        "/api/memory/sync",
+        headers=headers1,
+        json={
+            "memories": [
+                {
+                    "memory_id": rahul_id,
+                    "title": "Stale Title",
+                    "content": "0000000000",
+                    "category": "Contacts and Phone Numbers",
+                    "keywords": ["rahul"],
+                    "updated_at": stale_time,
+                }
+            ]
+        },
+    )
+    assert sync_res.status_code == 200
+    assert sync_res.json()["skipped_older_count"] >= 1
+    check_rahul = await client.get(f"/api/memory/{rahul_id}", headers=headers1)
+    assert "9123456789" in check_rahul.json()["content"]
+
+    # Delete single & delete-by-filter
+    del_rahul = await client.delete(f"/api/memory/{rahul_id}", headers=headers1)
+    assert del_rahul.status_code == 204
+
+    bulk_del = await client.post(
+        "/api/memory/delete-by-filter",
+        headers=headers1,
+        json={"date_filter": "yesterday"},
+    )
+    assert bulk_del.status_code == 200
+    assert bulk_del.json()["deleted_count"] >= 1
+
+
+@pytest.mark.anyio
+async def test_smart_navigation_50km_strict_radius_and_exclusion(
+    client, monkeypatch: pytest.MonkeyPatch
+):
+    from app.schemas.navigation import NavigationPlace
+    from app.services import navigation_service
+
+    async def fake_overpass(category, lat, lng, radius_meters):
+        # Return 1 place at ~2.2 km, 1 at ~33 km, and 1 out-of-bounds place at ~66 km
+        return [
+            NavigationPlace(
+                id="far-invalid",
+                name="Distant Hospital 66km",
+                category="hospital",
+                address="Far City",
+                latitude=lat + 0.60,  # ~66.7 km north
+                longitude=lng,
+                distance_meters=66700,
+            ),
+            NavigationPlace(
+                id="mid-valid",
+                name="Regional Hospital 33km",
+                category="hospital",
+                address="Highway Road",
+                latitude=lat + 0.30,  # ~33.3 km north
+                longitude=lng,
+                distance_meters=33300,
+            ),
+            NavigationPlace(
+                id="near-valid",
+                name="City Hospital 2km",
+                category="hospital",
+                address="Main Road",
+                latitude=lat + 0.02,  # ~2.2 km north
+                longitude=lng,
+                distance_meters=2200,
+            ),
+        ]
+
+    monkeypatch.setattr(navigation_service, "_search_osm_overpass", fake_overpass)
+
+    res = await client.post(
+        "/api/navigation/search",
+        json={
+            "query": "",
+            "category": "hospital",
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "radius_meters": 50000,
+            "language": "en",
+        },
+    )
+    assert res.status_code == 200
+    places = res.json()["places"]
+    names = [p["name"] for p in places]
+    assert "Distant Hospital 66km" not in names
+    assert names == ["City Hospital 2km", "Regional Hospital 33km"]
+    assert all(p["distance_meters"] <= 50000 for p in places)
+
+    # When nothing is found within 50 km, return exact empty-results message
+    async def fake_empty(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(navigation_service, "_search_osm_overpass", fake_empty)
+    monkeypatch.setattr(navigation_service, "_search_osm_nominatim", fake_empty)
+
+    empty_res = await client.post(
+        "/api/navigation/search",
+        json={
+            "query": "",
+            "category": "police_station",
+            "latitude": 15.3647,
+            "longitude": 75.124,
+            "radius_meters": 500,
+            "language": "en",
+        },
+    )
+    assert empty_res.status_code == 200
+    assert empty_res.json()["places"] == []
+    assert (
+        empty_res.json()["clarification_message"]
+        == "I couldn't find any matching places within 50 kilometres of your current location."
+    )
+

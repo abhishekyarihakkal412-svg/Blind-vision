@@ -27,6 +27,7 @@ export function useVisionAssistant() {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
   const cameraRef = useRef<CameraView | null>(null);
+  const captureInFlightRef = useRef(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [facing, setFacing] = useState<CameraType>('back');
@@ -69,24 +70,26 @@ export function useVisionAssistant() {
       speakText(fullSpoken, {
         language: result.language,
         rate: settings.speechRate,
+        volume: settings.speechVolume ?? 1,
         interrupt: true,
         onDone: () => setIsSpeaking(false),
         onError: () => setIsSpeaking(false),
       });
     },
-    [announce, settings.speechRate, settings.voiceFeedbackEnabled]
+    [announce, settings.speechRate, settings.speechVolume, settings.voiceFeedbackEnabled]
   );
 
   const runAnalysis = useCallback(
     async (
       image: SelectedVisionImage,
       mode: VisionFocusMode,
-      silentSpeak = false
+      silentSpeak = false,
+      skipPreSpeech = false
     ): Promise<VisionAnalysisResult | null> => {
       setIsAnalyzing(true);
       setErrorMessage('');
       stopAudio();
-      if (!silentSpeak) {
+      if (!silentSpeak && !skipPreSpeech) {
         announce('Analyzing image, please wait...');
       }
 
@@ -214,7 +217,10 @@ export function useVisionAssistant() {
       modeOverride?: VisionFocusMode,
       silentSpeak = false
     ): Promise<VisionAnalysisResult | null> => {
-      if (!cameraRef.current) return null;
+      if (!cameraRef.current || captureInFlightRef.current || isAnalyzing) {
+        return null;
+      }
+      captureInFlightRef.current = true;
       setErrorMessage('');
 
       try {
@@ -245,10 +251,10 @@ export function useVisionAssistant() {
         setIsCameraReady(false);
         setSelectedImage(image);
         triggerHaptic('medium');
-        announce('Photo captured. Analyzing image, please wait...', {
+        announce('Image captured. Analysing now.', {
           speak: !silentSpeak,
         });
-        return await runAnalysis(image, activeMode, silentSpeak);
+        return await runAnalysis(image, activeMode, silentSpeak, true);
       } catch (err) {
         triggerHaptic('error');
         const message =
@@ -256,9 +262,11 @@ export function useVisionAssistant() {
         setErrorMessage(message);
         announce(message);
         return null;
+      } finally {
+        captureInFlightRef.current = false;
       }
     },
-    [announce, focusMode, runAnalysis, triggerHaptic]
+    [announce, focusMode, isAnalyzing, runAnalysis, triggerHaptic]
   );
 
   const capturePhoto = useCallback(async () => {

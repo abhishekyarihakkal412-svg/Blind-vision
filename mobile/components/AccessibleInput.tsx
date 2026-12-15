@@ -88,8 +88,11 @@ export function AccessibleInput({
           onBlur={() => setIsFocused(false)}
           placeholderTextColor={palette.textMuted}
           selectionColor={palette.secondary}
-          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityLabel={
+            accessibilityLabel ?? (required ? `${label}, required` : label)
+          }
           accessibilityHint={accessibilityHint ?? helperText}
+          accessibilityState={{ disabled: rest.editable === false }}
           style={[
             styles.input,
             {

@@ -2,6 +2,8 @@ export { AccessibilityProvider, useAccessibility } from './AccessibilityContext'
 export { AuthProvider, useAuth } from './AuthContext';
 export { VoiceCommandProvider, useVoiceCommands } from './VoiceCommandContext';
 export { SmartNavigationProvider, useSmartNavigation } from './SmartNavigationContext';
+export { EmergencyProvider, useEmergency } from './EmergencyContext';
+export { MemoryProvider, useMemory } from './MemoryContext';
 export { useVoiceAssistant } from './useVoiceAssistant';
 export { useVisionAssistant } from './useVisionAssistant';
 export { useDocumentAssistant } from './useDocumentAssistant';

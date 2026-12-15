@@ -9,13 +9,18 @@ from app.utils.language import SupportedLanguage
 PlaceCategory = Literal[
     "all",
     "hospital",
+    "clinic",
     "pharmacy",
+    "restaurant",
+    "hotel",
     "atm",
-    "college",
+    "bank",
     "bus_stop",
     "railway_station",
-    "restaurant",
     "shopping_centre",
+    "petrol_station",
+    "police_station",
+    "college",
     "public_place",
 ]
 
@@ -28,6 +33,7 @@ class NavigationPlace(BaseModel):
     latitude: float
     longitude: float
     distance_meters: int = 0
+    open_now: Optional[bool] = None
 
 
 class NavigationSearchRequest(BaseModel):
@@ -35,7 +41,7 @@ class NavigationSearchRequest(BaseModel):
     category: PlaceCategory = "all"
     latitude: float = Field(..., ge=-90, le=90)
     longitude: float = Field(..., ge=-180, le=180)
-    radius_meters: int = Field(default=500, ge=100, le=5000)
+    radius_meters: int = Field(default=500, ge=100, le=50000)
     strict_nearby: bool = True
     accuracy_meters: Optional[float] = Field(default=None, ge=0)
     language: SupportedLanguage = "en"

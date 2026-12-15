@@ -1,11 +1,14 @@
-import React from 'react';
-import { Platform } from 'react-native';
-import { Stack } from 'expo-router';
+import React, { useEffect } from 'react';
+import { BackHandler, Platform } from 'react-native';
+import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { safeGoBack, safeCheckCanGoBack, syncNavigationPathname } from '@/services';
 import {
   AccessibilityProvider,
   AuthProvider,
+  EmergencyProvider,
+  MemoryProvider,
   SmartNavigationProvider,
   VoiceCommandProvider,
   useAccessibility,
@@ -17,6 +20,24 @@ if (Platform.OS !== 'web') {
 
 function RootNavigator() {
   const { palette, settings } = useAccessibility();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    syncNavigationPathname(pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+      if (clean === '/' || clean === '/dashboard' || clean === '/login' || clean === '/onboarding') {
+        return false;
+      }
+      const outcome = safeGoBack('/dashboard', clean);
+      return outcome.wentBack || outcome.duplicateIgnored;
+    });
+    return () => sub.remove();
+  }, [pathname]);
 
   return (
     <Stack
@@ -36,6 +57,8 @@ function RootNavigator() {
       <Stack.Screen name="document-reader" />
       <Stack.Screen name="work-assistant" />
       <Stack.Screen name="navigation" />
+      <Stack.Screen name="smart-memory" />
+      <Stack.Screen name="emergency-sos" />
       <Stack.Screen name="conversation-history" />
       <Stack.Screen name="profile" />
       <Stack.Screen name="accessibility-settings" />
@@ -48,11 +71,15 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AccessibilityProvider>
         <AuthProvider>
-          <SmartNavigationProvider>
-            <VoiceCommandProvider>
-              <RootNavigator />
-            </VoiceCommandProvider>
-          </SmartNavigationProvider>
+          <MemoryProvider>
+            <EmergencyProvider>
+              <SmartNavigationProvider>
+                <VoiceCommandProvider>
+                  <RootNavigator />
+                </VoiceCommandProvider>
+              </SmartNavigationProvider>
+            </EmergencyProvider>
+          </MemoryProvider>
         </AuthProvider>
       </AccessibilityProvider>
     </SafeAreaProvider>

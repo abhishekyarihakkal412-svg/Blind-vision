@@ -12,3 +12,8 @@ export * from './documentService';
 export * from './workService';
 export * from './conversationService';
 export * from './navigationService';
+export * from './contactsService';
+export * from './volumeShortcuts';
+export * from './emergencyService';
+export * from './navigationController';
+export * from './memoryService';

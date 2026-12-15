@@ -17,6 +17,7 @@ from app.schemas.navigation import (
 )
 
 USER_AGENT = "VisionMate-Accessibility-Assistant/1.0"
+MAX_SEARCH_RADIUS_METERS = 50000
 
 AMBIGUOUS_QUERIES = {
     "",
@@ -33,21 +34,31 @@ AMBIGUOUS_QUERIES = {
 
 CATEGORY_OVERPASS_FILTERS: Dict[PlaceCategory, str] = {
     "hospital": 'nwr["amenity"~"hospital|clinic|doctors"]',
+    "clinic": 'nwr["amenity"~"clinic|doctors"]',
     "pharmacy": 'nwr["amenity"~"pharmacy|chemist"]',
     "atm": 'nwr["amenity"="atm"];nwr["amenity"="bank"]["atm"="yes"]',
+    "bank": 'nwr["amenity"="bank"]',
+    "hotel": 'nwr["tourism"~"hotel|guest_house|hostel"]',
+    "petrol_station": 'nwr["amenity"="fuel"]',
+    "police_station": 'nwr["amenity"="police"]',
     "college": 'nwr["amenity"~"college|university|school"]',
     "bus_stop": 'nwr["highway"="bus_stop"];nwr["amenity"="bus_station"];nwr["public_transport"~"platform|station"]["bus"="yes"]',
     "railway_station": 'nwr["railway"~"station|halt"]',
     "restaurant": 'nwr["amenity"~"restaurant|cafe|fast_food"]',
     "shopping_centre": 'nwr["shop"~"mall|supermarket|department_store"]',
     "public_place": 'nwr["amenity"~"pharmacy|bank|atm|post_office|police|library|community_centre"];nwr["leisure"="park"]',
-    "all": 'nwr["amenity"~"hospital|pharmacy|atm|college|university|restaurant|bank"];nwr["highway"="bus_stop"];nwr["railway"="station"]',
+    "all": 'nwr["amenity"~"hospital|pharmacy|atm|college|university|restaurant|bank|police|fuel"];nwr["highway"="bus_stop"];nwr["railway"="station"]',
 }
 
 CATEGORY_KEYWORDS: Dict[PlaceCategory, str] = {
     "hospital": "hospital",
+    "clinic": "clinic",
     "pharmacy": "pharmacy",
     "atm": "ATM",
+    "bank": "bank",
+    "hotel": "hotel",
+    "petrol_station": "petrol station",
+    "police_station": "police station",
     "college": "college",
     "bus_stop": "bus stop",
     "railway_station": "railway station",
@@ -59,8 +70,13 @@ CATEGORY_KEYWORDS: Dict[PlaceCategory, str] = {
 
 GOOGLE_NEW_INCLUDED_TYPES: Dict[PlaceCategory, List[str]] = {
     "hospital": ["hospital", "doctor"],
+    "clinic": ["doctor", "hospital"],
     "pharmacy": ["pharmacy", "drugstore"],
     "atm": ["atm"],
+    "bank": ["bank"],
+    "hotel": ["hotel", "lodging"],
+    "petrol_station": ["gas_station"],
+    "police_station": ["police"],
     "college": ["university", "school"],
     "bus_stop": ["bus_stop", "bus_station"],
     "railway_station": ["train_station", "subway_station", "light_rail_station", "transit_station"],
@@ -81,8 +97,13 @@ GOOGLE_NEW_INCLUDED_TYPES: Dict[PlaceCategory, List[str]] = {
 
 GOOGLE_LEGACY_TYPES: Dict[PlaceCategory, str] = {
     "hospital": "hospital",
+    "clinic": "doctor",
     "pharmacy": "pharmacy",
     "atm": "atm",
+    "bank": "bank",
+    "hotel": "lodging",
+    "petrol_station": "gas_station",
+    "police_station": "police",
     "college": "university",
     "bus_stop": "bus_station",
     "railway_station": "train_station",
@@ -118,9 +139,9 @@ def get_navigation_safety_notices(language: str) -> Tuple[str, str]:
     """Return strict mandatory assistive safety disclaimer and GPS uncertainty notice."""
     safety = _localize(
         language,
-        "Safety reminder: GPS navigation is an assistive aid only. It cannot detect obstacles, curbs, stairs, holes, puddles, or vehicles, and never confirms that a road is safe to cross. Always use your white cane, guide dog, or mobility training.",
-        "ಸುರಕ್ಷತಾ ಸೂಚನೆ: GPS ನ್ಯಾವಿಗೇಷನ್ ಸಹಾಯಕ ಸಾಧನ ಮಾತ್ರ. ಇದು ಅಡೆತಡೆಗಳು, ಮೆಟ್ಟಿಲುಗಳು, ಅಥವಾ ವಾಹನಗಳನ್ನು ಪತ್ತೆಹಚ್ಚುವುದಿಲ್ಲ ಮತ್ತು ರಸ್ತೆ ದಾಟಲು ಸುರಕ್ಷಿತ ಎಂದು ಎಂದಿಗೂ ಖಚಿತಪಡಿಸುವುದಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಬಿಳಿ ಕೋಲು ಅಥವಾ ತರಬೇತಿಯನ್ನು ಬಳಸಿ.",
-        "सुरक्षा सूचना: GPS नेविगेशन केवल एक सहायक सुविधा है। यह बाधाओं, सीढ़ियों, गड्ढों या वाहनों का पता नहीं लगा सकता और न ही सड़क पार करने के लिए सुरक्षित होने का दावा करता है। हमेशा अपनी सफेद छड़ी, गाइड डॉग या मोबिलिटी प्रशिक्षण का उपयोग करें।",
+        "GPS guidance cannot detect obstacles, curbs, stairs, holes, or moving vehicles. It cannot determine whether a road is safe to cross. Always use a white cane, guide dog, or professional Orientation and Mobility skills. VisionMate navigation is an additional aid and does not replace established mobility techniques.",
+        "GPS ಮಾರ್ಗದರ್ಶನವು ಅಡೆತಡೆಗಳು, ಕರ್ಬ್‌ಗಳು, ಮೆಟ್ಟಿಲುಗಳು, ಗುಂಡಿಗಳು ಅಥವಾ ಚಲಿಸುವ ವಾಹನಗಳನ್ನು ಪತ್ತೆಹಚ್ಚಲು ಸಾಧ್ಯವಿಲ್ಲ. ರಸ್ತೆ ದಾಟುವುದು ಸುರಕ್ಷಿತವೇ ಎಂಬುದನ್ನು ಇದು ನಿರ್ಧರಿಸಲಾರದು. ಯಾವಾಗಲೂ ಬಿಳಿ ಕೋಲು, ಮಾರ್ಗದರ್ಶಿ ನಾಯಿ ಅಥವಾ ವೃತ್ತಿಪರ ಓರಿಯಂಟೇಶನ್ ಮತ್ತು ಮೊಬಿಲಿಟಿ ಕೌಶಲ್ಯಗಳನ್ನು ಬಳಸಿ. VisionMate ನ್ಯಾವಿಗೇಷನ್ ಹೆಚ್ಚುವರಿ ಸಹಾಯವಾಗಿದೆ ಮತ್ತು ಸ್ಥಾಪಿತ ಚಲನಶೀಲತೆಯ ತಂತ್ರಗಳಿಗೆ ಬದಲಿಯಲ್ಲ.",
+        "GPS मार्गदर्शन बाधाओं, कर्ब, सीढ़ियों, गड्ढों या चलते वाहनों का पता नहीं लगा सकता। यह तय नहीं कर सकता कि सड़क पार करना सुरक्षित है या नहीं। हमेशा सफेद छड़ी, गाइड डॉग या पेशेवर ओरिएंटेशन और मोबिलिटी कौशल का उपयोग करें। VisionMate नेविगेशन एक अतिरिक्त सहायता है और स्थापित मोबिलिटी तकनीकों की जगह नहीं लेता।",
     )
     uncertainty = _localize(
         language,
@@ -596,32 +617,40 @@ async def search_destinations(
     effective_query = "" if cleaned_q == "nearest_available" else query.strip()
 
     if strict_nearby:
-        start_radius = min(max(radius_meters, 500), 2000)
-        radius_steps = [r for r in (500, 1000, 2000) if r >= start_radius] or [2000]
+        start_radius = min(max(radius_meters, 500), MAX_SEARCH_RADIUS_METERS)
+        radius_steps = [
+            r for r in (500, 1000, 2000, 10000, MAX_SEARCH_RADIUS_METERS) if r >= start_radius
+        ] or [MAX_SEARCH_RADIUS_METERS]
     else:
-        radius_steps = [radius_meters]
+        radius_steps = [min(radius_meters, MAX_SEARCH_RADIUS_METERS)]
 
     last_provider = "google-places" if _has_google_maps_key() else "osm-nominatim"
     for r in radius_steps:
+        capped_r = min(r, MAX_SEARCH_RADIUS_METERS)
         places, provider = await _run_single_radius_search(
             query=effective_query,
             category=category,
             latitude=latitude,
             longitude=longitude,
-            radius_meters=r,
+            radius_meters=capped_r,
         )
+        # Strict 50 km maximum radius filter & nearest-first sorting
+        filtered_places = [
+            p
+            for p in places
+            if p.distance_meters <= min(capped_r, MAX_SEARCH_RADIUS_METERS)
+        ]
+        filtered_places.sort(key=lambda p: p.distance_meters)
         last_provider = provider
-        if places:
+        if filtered_places:
             return NavigationSearchResponse(
-                places=places,
+                places=filtered_places,
                 provider=provider,  # type: ignore[arg-type]
-                search_radius_meters=r,
-                expanded_radius=r > radius_steps[0],
+                search_radius_meters=capped_r,
+                expanded_radius=capped_r > radius_steps[0],
             )
 
-    max_checked = radius_steps[-1]
-    max_label_en = "2 kilometers" if max_checked >= 2000 else f"{max_checked} meters"
-    target_label = effective_query or CATEGORY_KEYWORDS.get(category, "places")
+    max_checked = min(radius_steps[-1], MAX_SEARCH_RADIUS_METERS)
     return NavigationSearchResponse(
         places=[],
         provider=last_provider,  # type: ignore[arg-type]
@@ -630,9 +659,9 @@ async def search_destinations(
         needs_clarification=True,
         clarification_message=_localize(
             language,
-            f"No nearby {target_label} were found within {max_label_en} of your current location. Please try another place name.",
-            f"ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಸ್ಥಳದ 2 ಕಿಲೋಮೀಟರ್ ಒಳಗೆ ಯಾವುದೇ ಹತ್ತಿರದ {target_label} ಕಂಡುಬಂದಿಲ್ಲ.",
-            f"आपके वर्तमान स्थान के 2 किलोमीटर के भीतर कोई {target_label} नहीं मिला। कृपया किसी अन्य स्थान का नाम बोलें।",
+            "I couldn't find any matching places within 50 kilometres of your current location.",
+            "ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಸ್ಥಳದ 50 ಕಿಲೋಮೀಟರ್ ಒಳಗೆ ಹೊಂದಾಣಿಕೆಯ ಸ್ಥಳಗಳು ಕಂಡುಬಂದಿಲ್ಲ.",
+            "आपके वर्तमान स्थान से 50 किलोमीटर के भीतर कोई मिलता-जुलता स्थान नहीं मिला।",
         ),
     )
 

@@ -9,7 +9,9 @@ export type FeatureId =
   | 'smart-navigation'
   | 'document-reader'
   | 'work-assistant'
-  | 'conversation-history';
+  | 'conversation-history'
+  | 'emergency-sos'
+  | 'smart-memory';
 
 export type MicState = 'idle' | 'listening' | 'processing' | 'speaking';
 

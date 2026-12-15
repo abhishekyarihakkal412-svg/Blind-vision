@@ -26,6 +26,8 @@ ALLOWED_ROUTES = frozenset(
         "/profile",
         "/accessibility-settings",
         "/navigation",
+        "/emergency-sos",
+        "/smart-memory",
     }
 )
 
@@ -83,6 +85,20 @@ INTENT_REGISTRY: Dict[str, IntentSpec] = {
     "toggle_high_contrast": IntentSpec(None, "set_high_contrast"),
     "change_font_size": IntentSpec(None, "set_font_scale"),
     "change_speech_rate": IntentSpec(None, "set_speech_rate"),
+    "test_speech": IntentSpec(None, "test_speech"),
+    "call_contact": IntentSpec(None, "call_contact"),
+    "redial_last": IntentSpec(None, "redial_last"),
+    "open_emergency_sos": IntentSpec("/emergency-sos", "navigate"),
+    "emergency_sos": IntentSpec("/emergency-sos", "emergency_sos", requires_confirmation=True),
+    "emergency_stop_sharing": IntentSpec(None, "emergency_stop_sharing"),
+    "open_smart_memory": IntentSpec("/smart-memory", "navigate"),
+    "memory_save": IntentSpec("/smart-memory", "memory_save", requires_confirmation=True),
+    "memory_recall": IntentSpec(None, "memory_recall"),
+    "memory_list_recent": IntentSpec("/smart-memory", "memory_list_recent"),
+    "memory_read_latest": IntentSpec(None, "memory_read_latest"),
+    "memory_update": IntentSpec("/smart-memory", "memory_update", requires_confirmation=True),
+    "memory_delete": IntentSpec("/smart-memory", "memory_delete", requires_confirmation=True),
+    "memory_delete_range": IntentSpec("/smart-memory", "memory_delete_range", requires_confirmation=True),
     "toggle_continuous_listening": IntentSpec(None, "set_continuous_listening"),
     "toggle_wake_word": IntentSpec(None, "set_wake_word"),
     "explain_current_screen": IntentSpec(None, "explain_current_screen"),
@@ -180,10 +196,31 @@ def classify_voice_command(
         )
 
     # Navigation: Back & Home
-    if _contains_any(lower, ("go back", "previous screen", "navigate back", "back page", "ಹಿಂದಕ್ಕೆ ಹೋಗಿ", "ಹಿಂದಿನ ಪರದೆ", "पीछे जाओ", "वापस जाओ")):
+    stripped_punct = lower.rstrip(".!?, ")
+    if stripped_punct in ("back", "previous") or _contains_any(
+        lower,
+        (
+            "go back",
+            "previous screen",
+            "previous page",
+            "return to previous screen",
+            "return to previous page",
+            "return to the previous screen",
+            "navigate back",
+            "back page",
+            "ಹಿಂದಕ್ಕೆ ಹೋಗಿ",
+            "ಹಿಂದಿನ ಪರದೆ",
+            "ಹಿಂದೆ",
+            "ಪಿಛಲಿ",
+            "पीछे जाओ",
+            "वापस जाओ",
+            "पिछला पेज",
+            "वापस",
+        ),
+    ):
         return _build_registered_response(
             "go_back",
-            _localize(language, "Going back.", "ಹಿಂದಿನ ಪರದೆಗೆ ಹೋಗಲಾಗುತ್ತಿದೆ.", "पिछली स्क्रीन पर वापस जा रहे हैं।"),
+            _localize(language, "Going back.", "ಹಿಂದಕ್ಕೆ ಹೋಗಲಾಗುತ್ತಿದೆ.", "पीछे जा रहे हैं।"),
         )
 
     if _contains_any(lower, ("go to home", "go home", "open home", "open dashboard", "home screen", "dashboard", "ಮುಖಪುಟ", "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್", "होम", "डैशबोर्ड")):
@@ -211,6 +248,199 @@ def classify_voice_command(
             "open_voice_assistant",
             _localize(language, "Opening Voice Assistant.", "ಧ್ವನಿ ಸಹಾಯಕವನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.", "वॉइस असिस्टेंट खोल रहे हैं।"),
         )
+
+    # Emergency SOS & Live Location Sharing (checked before "my location" / "help")
+    if _contains_any(
+        lower,
+        (
+            "stop emergency",
+            "stop sos",
+            "stop location sharing",
+            "stop sharing location",
+            "stop sharing",
+            "cancel emergency",
+            "ತುರ್ತು ಹಂಚಿಕೆ ನಿಲ್ಲಿಸಿ",
+            "ಲೊಕೇಶನ್ ಹಂಚಿಕೆ ನಿಲ್ಲಿಸಿ",
+            "आपातकालीन साझा करना बंद करें",
+            "लोकेशन शेयरिंग बंद करें",
+        ),
+    ):
+        return _build_registered_response(
+            "emergency_stop_sharing",
+            _localize(
+                language,
+                "Stopping emergency live location sharing.",
+                "ತುರ್ತು ಲೈವ್ ಸ್ಥಳ ಹಂಚಿಕೆಯನ್ನು ನಿಲ್ಲಿಸಲಾಗುತ್ತಿದೆ.",
+                "आपातकालीन लाइव लोकेशन शेयरिंग बंद की जा रही है।",
+            ),
+        )
+
+    if _contains_any(
+        lower,
+        (
+            "visionmate emergency",
+            "visionmate, emergency",
+            "i need help",
+            "send my location to my family",
+            "send my location",
+            "share my live location",
+            "emergency sos",
+            "sos",
+            "ತುರ್ತು ಸಹಾಯ",
+            "ನನಗೆ ಸಹಾಯ ಬೇಕು",
+            "ಕುಟುಂಬಕ್ಕೆ ಸ್ಥಳ ಕಳುಹಿಸಿ",
+            "मुझे मदद चाहिए",
+            "परिवार को लोकेशन भेजें",
+            "आपातकाल",
+        ),
+    ) or lower.rstrip(".!?, ") == "emergency":
+        return _build_registered_response(
+            "emergency_sos",
+            _localize(
+                language,
+                "Emergency SOS requested. Say yes to confirm notifying your trusted family contacts with your live GPS location, or say no to cancel.",
+                "ತುರ್ತು SOS ವಿನಂತಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಕುಟುಂಬದವರಿಗೆ ಲೈವ್ ಸ್ಥಳವನ್ನು ಕಳುಹಿಸಲು ಹೌದು ಎಂದು ಹೇಳಿ, ಅಥವಾ ರದ್ದುಗೊಳಿಸಲು ಬೇಡ ಎಂದು ಹೇಳಿ.",
+                "आपातकालीन SOS का अनुरोध किया गया है। अपने परिवार के भरोसेमंद संपर्कों को लाइव लोकेशन भेजने की पुष्टि के लिए हाँ कहें या रद्द करने के लिए नहीं कहें।",
+            ),
+        )
+
+    if _contains_any(
+        lower,
+        (
+            "open emergency",
+            "emergency settings",
+            "emergency contacts",
+            "sos settings",
+            "ತುರ್ತು ಸಂಪರ್ಕಗಳು",
+            "आपातकालीन संपर्क",
+        ),
+    ):
+        return _build_registered_response(
+            "open_emergency_sos",
+            _localize(
+                language,
+                "Opening Emergency SOS and Trusted Contacts.",
+                "ತುರ್ತು SOS ಮತ್ತು ನಂಬಿಕಸ್ಥ ಸಂಪರ್ಕಗಳನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.",
+                "आपातकालीन SOS और विश्वसनीय संपर्क खोल रहे हैं।",
+            ),
+        )
+
+    # Smart Memory Voice Commands (before generic task / document / general_query)
+    if _contains_any(
+        lower,
+        (
+            "open smart memory",
+            "smart memory",
+            "open my memories",
+            "open memories",
+            "ಸ್ಮಾರ್ಟ್ ಮೆಮೊರಿ",
+            "स्मार्ट मेमोरी",
+        ),
+    ):
+        return _build_registered_response(
+            "open_smart_memory",
+            _localize(
+                language,
+                "Opening Smart Memory.",
+                "ಸ್ಮಾರ್ಟ್ ಮೆಮೊರಿಯನ್ನು ತೆರೆಯಲಾಗುತ್ತಿದೆ.",
+                "स्मार्ट मेमोरी खोल रहे हैं।",
+            ),
+        )
+
+    if _contains_any(
+        lower,
+        ("read my latest note", "read latest note", "read my last note", "ಇತ್ತೀಚಿನ ಟಿಪ್ಪಣಿ ಓದಿ", "ताज़ा नोट पढ़ें"),
+    ):
+        return _build_registered_response(
+            "memory_read_latest",
+            _localize(
+                language,
+                "Reading your latest saved memory.",
+                "ನಿಮ್ಮ ಇತ್ತೀಚಿನ ಉಳಿಸಿದ ನೆನಪನ್ನು ಓದಲಾಗುತ್ತಿದೆ.",
+                "आपका सबसे हाल का सहेजा गया नोट पढ़ा जा रहा है।",
+            ),
+        )
+
+    if _contains_any(
+        lower,
+        ("show my recent notes", "recent memories", "recent notes", "ಇತ್ತೀಚಿನ ನೆನಪುಗಳು", "हाल के नोट्स"),
+    ):
+        return _build_registered_response(
+            "memory_list_recent",
+            _localize(
+                language,
+                "Showing your recent saved memories.",
+                "ನಿಮ್ಮ ಇತ್ತೀಚಿನ ಉಳಿಸಿದ ನೆನಪುಗಳನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ.",
+                "आपकी हाल की सहेजी गई यादें दिखाई जा रही हैं।",
+            ),
+        )
+
+    if _contains_any(lower, ("delete all notes from last month", "delete last month notes")):
+        return _build_registered_response(
+            "memory_delete_range",
+            _localize(
+                language,
+                "Do you want to confirm deleting all saved memories from last month?",
+                "ಕಳೆದ ತಿಂಗಳ ಎಲ್ಲಾ ಉಳಿಸಿದ ನೆನಪುಗಳನ್ನು ಅಳಿಸಲು ದೃಢೀಕರಿಸುತ್ತೀರಾ?",
+                "क्या आप पिछले महीने के सभी सहेजे गए नोट्स हटाने की पुष्टि करते हैं?",
+            ),
+            params={"dateFilter": "last_month"},
+        )
+
+    if re.match(r"^(?:please\s+)?(?:remember|save(?:\s+this(?:\s+information)?)?|note\s+down)\b", lower):
+        return _build_registered_response(
+            "memory_save",
+            _localize(
+                language,
+                "Preparing to save this memory.",
+                "ಈ ನೆನಪನ್ನು ಉಳಿಸಲು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ.",
+                "इस जानकारी को सहेजने की तैयारी की जा रही है।",
+            ),
+            params={"utterance": cleaned},
+        )
+
+    # Voice-controlled Contact Calling & Redial
+    if _contains_any(
+        lower,
+        (
+            "redial last number",
+            "redial last",
+            "redial",
+            "call last number",
+            "ಮರುಕರೆ ಮಾಡಿ",
+            "ಕೊನೆಯ ಸಂಖ್ಯೆಗೆ ಕರೆ",
+            "पिछला नंबर दोबारा",
+            "रीडायल",
+        ),
+    ):
+        return _build_registered_response(
+            "redial_last",
+            _localize(
+                language,
+                "Checking last dialed number.",
+                "ಕೊನೆಯ ಕರೆ ಸಂಖ್ಯೆಯನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.",
+                "पिछले डायल किए गए नंबर की जाँच की जा रही है।",
+            ),
+        )
+
+    call_match = re.match(
+        r"^(?:please\s+)?(?:call|dial|phone|ring)\s+(?:my\s+)?(.+?)[.!?]*$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if call_match:
+        contact_query = (call_match.group(1) or "").strip()
+        if contact_query:
+            return _build_registered_response(
+                "call_contact",
+                _localize(
+                    language,
+                    f"Searching contacts for {contact_query}.",
+                    f"{contact_query} ಸಂಪರ್ಕವನ್ನು ಹುಡುಕಲಾಗುತ್ತಿದೆ.",
+                    f"{contact_query} को संपर्कों में खोजा जा रहा है।",
+                ),
+                params={"contactQuery": contact_query},
+            )
 
     # Smart Voice Navigation commands
     if _contains_any(lower, ("where am i", "current location", "my location", "ನಾನು ಎಲ್ಲಿದ್ದೇನೆ", "मैं कहाँ हूँ")):
@@ -509,6 +739,61 @@ def classify_voice_command(
             "set_theme_mode",
             _localize(language, "Light mode enabled.", "ಲೈಟ್ ಮೋಡ್ ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ.", "लाइट मोड चालू कर दिया गया है।"),
             params={"themeMode": "light"},
+        )
+
+    if _contains_any(lower, ("test speech", "test voice", "ಧ್ವನಿ ಪರೀಕ್ಷಿಸಿ", "आवाज़ की जाँच")):
+        return _build_registered_response(
+            "test_speech",
+            _localize(
+                language,
+                "Testing speech playback.",
+                "ಧ್ವನಿ ವೇಗವನ್ನು ಪರೀಕ್ಷಿಸಲಾಗುತ್ತಿದೆ.",
+                "बोलने की गति की जाँच की जा रही है।",
+            ),
+        )
+
+    explicit_rate_match = re.search(
+        r"(0\.75|1\.75|1\.25|2(?:\.0)?|1(?:\.0)?)\s*x?\b",
+        lower,
+    )
+    if (
+        explicit_rate_match
+        and _contains_any(lower, ("speech", "rate", "speed", "voice", "ವೇಗ", "गति"))
+    ) or _contains_any(
+        lower,
+        (
+            "maximum speed",
+            "max speed",
+            "slightly fast",
+            "speech rate to",
+            "speech speed to",
+        ),
+    ):
+        target_rate = 1.25
+        if explicit_rate_match:
+            parsed_num = float(explicit_rate_match.group(1))
+            if parsed_num in (0.75, 1.0, 1.25, 1.75, 2.0):
+                target_rate = int(parsed_num) if parsed_num in (1.0, 2.0) else parsed_num
+        elif _contains_any(lower, ("maximum", "max speed")):
+            target_rate = 2
+        elif "slightly fast" in lower:
+            target_rate = 1.25
+        elif "faster" in lower:
+            target_rate = 1.75
+        elif "normal" in lower:
+            target_rate = 1
+        elif "slow" in lower:
+            target_rate = 0.75
+        rate_label = "2x" if target_rate == 2 else ("1x" if target_rate == 1 else f"{target_rate}x")
+        return _build_registered_response(
+            "change_speech_rate",
+            _localize(
+                language,
+                f"Speech rate changed to {rate_label}.",
+                f"ಧ್ವನಿ ವೇಗವನ್ನು {rate_label} ಗೆ ಬದಲಾಯಿಸಲಾಗಿದೆ.",
+                f"बोलने की गति {rate_label} पर बदल दी गई है।",
+            ),
+            params={"speechRate": target_rate},
         )
 
     if _contains_any(lower, ("increase speech volume", "faster speech", "speech speed", "increase speech rate", "voice settings", "ಸ್ಪೀಚ್", "ವೇಗ", "आवाज़ तेज", "वॉइस सेटिंग्स")):

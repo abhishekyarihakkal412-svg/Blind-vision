@@ -76,5 +76,29 @@ export const DASHBOARD_FEATURES: DashboardFeature[] = [
     accentColor: '#FBBF24',
     isAvailable: true,
   },
+  {
+    id: 'smart-memory',
+    title: 'Smart Memory',
+    subtitle: 'Remember Everything. Retrieve Anything using voice notes and natural-language recall.',
+    icon: 'bookmarks-outline',
+    accessibilityHint: 'Opens Smart Memory to save personal notes by voice and ask questions to recall them.',
+    targetPhase: 'Active',
+    phaseSummary:
+      'Voice note extraction, natural-language recall, 8 categories plus custom categories, and offline memory caching.',
+    accentColor: '#38BDF8',
+    isAvailable: true,
+  },
+  {
+    id: 'emergency-sos',
+    title: 'Emergency SOS & Live Location',
+    subtitle: 'Notify trusted family contacts and share time-limited live GPS location.',
+    icon: 'alert-circle-outline',
+    accessibilityHint: 'Opens Emergency SOS controls, trusted family contacts, and live location sharing.',
+    targetPhase: 'Active',
+    phaseSummary:
+      'Voice-triggered and tactile SOS alerts, trusted contact picker, explicit consent, and time-limited live GPS sharing.',
+    accentColor: '#F87171',
+    isAvailable: true,
+  },
 ];
 

@@ -1,11 +1,42 @@
 /**
  * Shared HTTP client utilities for communicating with the VisionMate FastAPI backend.
  */
+import Constants from 'expo-constants';
+
+let hasLoggedBaseUrl = false;
 
 export function getApiBaseUrl(): string | null {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (!url) return null;
-  return url.replace(/\/+$/, '');
+  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envUrl) {
+    const resolved = envUrl.replace(/\/+$/, '');
+    if (__DEV__ && !hasLoggedBaseUrl) {
+      hasLoggedBaseUrl = true;
+      console.log(`[VisionMate] Backend base URL (EXPO_PUBLIC_API_URL): ${resolved}`);
+    }
+    return resolved;
+  }
+
+  const manifest2Extra = (
+    Constants.manifest2 as { extra?: { expoClient?: { extra?: { apiUrl?: unknown } } } } | null
+  )?.extra?.expoClient?.extra?.apiUrl;
+  const extraUrl =
+    (Constants.expoConfig?.extra as { apiUrl?: unknown } | undefined)?.apiUrl ??
+    manifest2Extra;
+
+  if (typeof extraUrl === 'string' && extraUrl.trim()) {
+    const resolved = extraUrl.trim().replace(/\/+$/, '');
+    if (__DEV__ && !hasLoggedBaseUrl) {
+      hasLoggedBaseUrl = true;
+      console.log(`[VisionMate] Backend base URL (app.json extra.apiUrl): ${resolved}`);
+    }
+    return resolved;
+  }
+
+  if (__DEV__ && !hasLoggedBaseUrl) {
+    hasLoggedBaseUrl = true;
+    console.warn('[VisionMate] Backend base URL is not configured.');
+  }
+  return null;
 }
 
 export function isRemoteToken(accessToken?: string | null): boolean {

@@ -3,13 +3,18 @@ import { SupportedLanguage } from './accessibility';
 export type PlaceCategory =
   | 'all'
   | 'hospital'
+  | 'clinic'
   | 'pharmacy'
+  | 'restaurant'
+  | 'hotel'
   | 'atm'
-  | 'college'
+  | 'bank'
   | 'bus_stop'
   | 'railway_station'
-  | 'restaurant'
   | 'shopping_centre'
+  | 'petrol_station'
+  | 'police_station'
+  | 'college'
   | 'public_place';
 
 export interface NavigationPlace {
@@ -20,6 +25,7 @@ export interface NavigationPlace {
   latitude: number;
   longitude: number;
   distanceMeters: number;
+  openNow?: boolean | null;
 }
 
 export interface NavigationRouteStep {

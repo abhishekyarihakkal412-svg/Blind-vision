@@ -1,7 +1,12 @@
 import {
   AccessibilitySettings,
   ActionExecutionOutcome,
+  ContactMatch,
   FontScaleOption,
+  MemoryDateFilter,
+  MemoryExtractionDraft,
+  MemoryNote,
+  MemorySearchResult,
   PendingVoiceConfirmation,
   ScreenActionHandlers,
   ScreenId,
@@ -14,6 +19,13 @@ import {
   VoiceRouteTarget,
   VoiceTurn,
 } from '@/types';
+import { SUPPORTED_LANGUAGES, VALID_SPEECH_RATES } from '@/constants';
+import {
+  formatSpokenLastFour,
+  getLastDialedContactRecord,
+  openNativeDialerForContact,
+  searchCallableContacts,
+} from './contactsService';
 import { localizedText, parseWakeWordUtterance, processVoiceCommand } from './voiceCommandProcessor';
 import type { BackendCommandResponse } from './assistantService';
 
@@ -28,6 +40,8 @@ export const ALLOWED_VOICE_ROUTES: readonly VoiceRouteTarget[] = [
   '/document-reader',
   '/work-assistant',
   '/navigation',
+  '/smart-memory',
+  '/emergency-sos',
   '/conversation-history',
   '/profile',
 ];
@@ -43,6 +57,8 @@ export const SCREEN_TO_ROUTE: Record<ScreenId, VoiceRouteTarget> = {
   'document-reader': '/document-reader',
   'work-assistant': '/work-assistant',
   navigation: '/navigation',
+  'smart-memory': '/smart-memory',
+  'emergency-sos': '/emergency-sos',
   'conversation-history': '/conversation-history',
   profile: '/profile',
 };
@@ -155,6 +171,16 @@ const SCREEN_DEFAULT_DESCRIPTIONS: Record<
     en: 'You are on Smart Voice Navigation. You can say: Take me to the nearest hospital, Find the nearest bus stop, Navigate to my college, Where am I now, Repeat the last direction, Pause navigation, How far is my destination, or Stop navigation.',
     kn: 'ನೀವು ಸ್ಮಾರ್ಟ್ ವಾಯ್ಸ್ ನ್ಯಾವಿಗೇಷನ್ ಪರದೆಯಲ್ಲಿದ್ದೀರಿ. ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆಗೆ ಕರೆದೊಯ್ಯಿರಿ, ನಾನು ಈಗ ಎಲ್ಲಿದ್ದೇನೆ, ಅಥವಾ ನ್ಯಾವಿಗೇಷನ್ ನಿಲ್ಲಿಸಿ ಎಂದು ಹೇಳಿ.',
     hi: 'आप स्मार्ट वॉइस नेविगेशन स्क्रीन पर हैं। आप कह सकते हैं: नजदीकी अस्पताल ले चलो, मैं अभी कहाँ हूँ, या नेविगेशन बंद करो।',
+  },
+  'smart-memory': {
+    en: 'You are on Smart Memory. You can say: Remember Rahul phone number is 9876543210, What is Rahul phone number, Show my recent notes, Read my latest note, Update Rahul phone number, or Delete my old assignment note.',
+    kn: 'ನೀವು ಸ್ಮಾರ್ಟ್ ಮೆಮೊರಿ ಪರದೆಯಲ್ಲಿದ್ದೀರಿ. ನೆನಪಿಟ್ಟುಕೊಳ್ಳಿ, ಇತ್ತೀಚಿನ ನೋಟ್ ಓದಿ, ಅಥವಾ ಮೆಮೊರಿ ಹುಡುಕಿ ಎಂದು ಹೇಳಿ.',
+    hi: 'आप स्मार्ट मेमोरी स्क्रीन पर हैं। आप कह सकते हैं: याद रखो, मेरी नवीनतम नोट पढ़ो, या मेमोरी खोजो।',
+  },
+  'emergency-sos': {
+    en: 'You are on Emergency SOS. You can manage trusted family contacts, configure live location consent, test alerts safely, or say VisionMate emergency, Send my location to my family, or Stop sharing.',
+    kn: 'ನೀವು ತುರ್ತು SOS ಪರದೆಯಲ್ಲಿದ್ದೀರಿ. ನಂಬಿಕಸ್ಥ ಕುಟುಂಬ ಸಂಪರ್ಕಗಳನ್ನು ನಿರ್ವಹಿಸಿ ಅಥವಾ ತುರ್ತು ಸಹಾಯ ಎಂದು ಹೇಳಿ.',
+    hi: 'आप इमरजेंसी SOS स्क्रीन पर हैं। आप विश्वसनीय परिवार संपर्क जोड़ सकते हैं या मदद और लोकेशन शेयरिंग के लिए कमांड बोल सकते हैं।',
   },
   'accessibility-settings': {
     en: 'You are on Accessibility Settings. You can say: Enable dark mode, Enable light mode, Enable high contrast, Switch language to Kannada or Hindi, Increase speech volume, or Go back.',
@@ -465,6 +491,13 @@ export interface VoiceHandlerDependencies {
   setContinuousListening?: (enabled: boolean) => void;
   createWorkTask: (title: string) => Promise<void>;
   logout: () => Promise<void>;
+  searchCallableContacts?: typeof searchCallableContacts;
+  openNativeDialer?: typeof openNativeDialerForContact;
+  getLastDialedContact?: typeof getLastDialedContactRecord;
+  speakBeforeDial?: (text: string) => void;
+  triggerEmergencySos?: () => Promise<{ ok: boolean; spokenMessage: string }>;
+  stopEmergencySharing?: () => Promise<string>;
+  runTestEmergencyAlert?: () => Promise<{ ready: boolean; summary: string }>;
   parseRemoteCommand?: (params: {
     command: string;
     language: SupportedLanguage;
@@ -482,6 +515,25 @@ export interface VoiceHandlerDependencies {
     accessToken?: string | null;
   }) => Promise<{ reply: string; conversation_id?: string } | null>;
   registry?: ScreenActionRegistry;
+  memoryExtract?: (utterance: string) => Promise<MemoryExtractionDraft>;
+  memorySave?: (input: {
+    title: string;
+    content: string;
+    category: string;
+    keywords?: string[];
+    isImportant?: boolean;
+  }) => Promise<MemoryNote>;
+  memoryRecall?: (
+    query: string,
+    options?: { category?: string; dateFilter?: MemoryDateFilter; importantOnly?: boolean }
+  ) => Promise<MemorySearchResult>;
+  memoryEdit?: (
+    memoryId: string,
+    patch: Partial<{ title: string; content: string; category: string; isImportant: boolean }>
+  ) => Promise<MemoryNote | null>;
+  memoryRemove?: (memoryId: string) => Promise<void>;
+  memoryRemoveByDate?: (dateFilter: MemoryDateFilter) => Promise<number>;
+  memoryList?: () => MemoryNote[];
 }
 
 export interface HandleVoiceCommandInput {
@@ -505,10 +557,54 @@ export interface HandleVoiceCommandResult {
   navigatedTo?: VoiceRouteTarget;
   conversationId?: string;
   highContrastChangedTo?: boolean;
+  updatedSpeechRate?: SpeechRateOption;
+  pendingCallMatches?: ContactMatch[] | null;
+  pendingMemoryMatches?: MemoryNote[] | null;
+  pendingMemoryOperation?: 'read' | 'update' | 'delete' | null;
   pendingConfirmation: PendingVoiceConfirmation | null;
   shouldSpeak: boolean;
   deferredSpeechExpected?: boolean;
   executed: boolean;
+}
+
+async function executeDialContact(
+  contactName: string,
+  phoneNumber: string,
+  deps: VoiceHandlerDependencies,
+  responseLanguage: SupportedLanguage,
+  activeConversationId?: string
+): Promise<HandleVoiceCommandResult> {
+  const preAnnounce = localizedText(
+    responseLanguage,
+    `Calling ${contactName}.`,
+    `${contactName} ಅವರಿಗೆ ಕರೆ ಮಾಡಲಾಗುತ್ತಿದೆ.`,
+    `${contactName} को कॉल किया जा रहा है।`
+  );
+  deps.speakBeforeDial?.(preAnnounce);
+  const dialer = deps.openNativeDialer ?? openNativeDialerForContact;
+  const dialOutcome = await dialer(contactName, phoneNumber);
+  if (!dialOutcome.ok) {
+    return {
+      intent: 'call_contact',
+      spokenText: dialOutcome.message,
+      responseLanguage,
+      conversationId: activeConversationId,
+      pendingCallMatches: null,
+      pendingConfirmation: null,
+      shouldSpeak: true,
+      executed: false,
+    };
+  }
+  return {
+    intent: 'call_contact',
+    spokenText: preAnnounce,
+    responseLanguage,
+    conversationId: activeConversationId,
+    pendingCallMatches: null,
+    pendingConfirmation: null,
+    shouldSpeak: !deps.speakBeforeDial,
+    executed: true,
+  };
 }
 
 function mapRemoteToValidatedCommand(
@@ -542,7 +638,8 @@ function mapRemoteToValidatedCommand(
     case 'open_profile':
     case 'open_document':
     case 'open_work':
-    case 'open_navigation': {
+    case 'open_navigation':
+    case 'open_emergency_sos': {
       const route: VoiceRouteTarget =
         targetRoute ??
         (intent === 'open_voice_assistant'
@@ -557,7 +654,9 @@ function mapRemoteToValidatedCommand(
                   ? '/document-reader'
                   : intent === 'open_navigation'
                     ? '/navigation'
-                    : '/work-assistant');
+                    : intent === 'open_emergency_sos'
+                      ? '/emergency-sos'
+                      : '/work-assistant');
       return {
         intent,
         responseText: remote.response_text,
@@ -906,6 +1005,57 @@ function mapRemoteToValidatedCommand(
           enabled: Boolean(params.enabled ?? true),
         },
       };
+    case 'call_contact': {
+      const contactQuery =
+        typeof params.contactQuery === 'string' ? params.contactQuery.trim() : '';
+      return contactQuery
+        ? {
+            intent,
+            responseText: remote.response_text,
+            action: { type: 'call_contact', query: contactQuery },
+          }
+        : null;
+    }
+    case 'redial_last':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'redial_last' },
+      };
+    case 'emergency_sos':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'emergency_sos' },
+        suggestedRoute: '/emergency-sos',
+        requiresConfirmation: true,
+      };
+    case 'emergency_stop_sharing':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'emergency_stop_sharing' },
+      };
+    case 'test_speech':
+      return {
+        intent,
+        responseText: remote.response_text,
+        action: { type: 'test_speech' },
+      };
+    case 'change_speech_rate': {
+      const candidate = Number(params.speechRate);
+      if (VALID_SPEECH_RATES.includes(candidate as SpeechRateOption)) {
+        return {
+          intent,
+          responseText: remote.response_text,
+          action: {
+            type: 'set_speech_rate',
+            speechRate: candidate as SpeechRateOption,
+          },
+        };
+      }
+      return null;
+    }
     case 'explain_current_screen':
       return {
         intent,
@@ -1013,7 +1163,6 @@ export async function handleVoiceCommand(
     }
   }
 
-  let nextPendingConfirmation: PendingVoiceConfirmation | null = pendingConfirmation;
   const responseLanguage = settings.language;
 
   // Handle pending confirmation responses ("Yes" / "No")
@@ -1043,8 +1192,9 @@ export async function handleVoiceCommand(
         spokenText: outcome.spokenMessage,
         responseLanguage,
         conversationId: activeConversationId,
+        pendingCallMatches: null,
         pendingConfirmation: null,
-        shouldSpeak: true,
+        shouldSpeak: !outcome.alreadySpoken,
         executed: outcome.success,
       };
     } catch {
@@ -1099,14 +1249,15 @@ export async function handleVoiceCommand(
       spokenText: cancelMsg,
       responseLanguage,
       conversationId: activeConversationId,
+      pendingCallMatches: null,
       pendingConfirmation: null,
       shouldSpeak: true,
       executed: true,
     };
   }
 
-  // Any new non-confirm command clears stale confirmations
-  nextPendingConfirmation = null;
+  // Any new non-confirm command clears stale confirmations and contact disambiguation unless selecting
+  const currentCallMatches = context.pendingCallMatches ?? [];
 
   // Helper to run an action immediately if on target screen, or navigate & defer execution
   const runOrDeferScreenAction = async (
@@ -1196,6 +1347,23 @@ export async function handleVoiceCommand(
     }
 
     case 'go_back': {
+      if (currentScreen === 'dashboard') {
+        return {
+          intent: 'go_back',
+          spokenText: localizedText(
+            responseLanguage,
+            'You are already on the home screen.',
+            'ನೀವು ಈಗಾಗಲೇ ಮುಖಪುಟದಲ್ಲಿದ್ದೀರಿ.',
+            'आप पहले से ही होम स्क्रीन पर हैं।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+
       if (deps.canGoBack()) {
         deps.goBack();
         return {
@@ -1208,18 +1376,42 @@ export async function handleVoiceCommand(
           executed: true,
         };
       }
-      deps.navigate('/dashboard');
+
+      if (currentScreen === 'login' || currentScreen === 'onboarding') {
+        return {
+          intent: 'go_back',
+          spokenText: localizedText(
+            responseLanguage,
+            'There is no previous screen to go back to.',
+            'ಹಿಂದಕ್ಕೆ ಹೋಗಲು ಹಿಂದಿನ ಪರದೆ ಇಲ್ಲ.',
+            'वापस जाने के लिए कोई पिछली स्क्रीन नहीं है।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+
+      const fallbackRoute: VoiceRouteTarget =
+        currentScreen === 'register' ? '/login' : '/dashboard';
+      deps.navigate(fallbackRoute);
       return {
         intent: 'go_back',
         spokenText: localizedText(
           responseLanguage,
-          'Returning to the Dashboard.',
-          'ಮುಖ್ಯ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಲಾಗುತ್ತಿದೆ.',
-          'डैशबोर्ड पर वापस जा रहे हैं।'
+          fallbackRoute === '/login' ? 'Returning to Sign In.' : 'Going back.',
+          fallbackRoute === '/login'
+            ? 'ಸೈನ್ ಇನ್ ಪರದೆಗೆ ಹಿಂತಿರುಗಲಾಗುತ್ತಿದೆ.'
+            : 'ಹಿಂದಕ್ಕೆ ಹೋಗಲಾಗುತ್ತಿದೆ.',
+          fallbackRoute === '/login'
+            ? 'साइन इन स्क्रीन पर वापस जा रहे हैं।'
+            : 'पीछे जा रहे हैं।'
         ),
         responseLanguage,
-        navigatedTo: '/dashboard',
-        suggestedRoute: '/dashboard',
+        navigatedTo: fallbackRoute,
+        suggestedRoute: fallbackRoute,
         conversationId: activeConversationId,
         pendingConfirmation: null,
         shouldSpeak: true,
@@ -1892,15 +2084,252 @@ export async function handleVoiceCommand(
       }
     }
 
+    case 'call_contact': {
+      const searchFn = deps.searchCallableContacts ?? searchCallableContacts;
+      const outcome = await searchFn(command.action.query);
+      if (
+        outcome.matches.length === 0 &&
+        outcome.permissionStatus !== 'granted' &&
+        outcome.permissionMessage
+      ) {
+        return {
+          intent: 'call_contact',
+          spokenText: outcome.permissionMessage,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingCallMatches: null,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+
+      if (outcome.matches.length === 0) {
+        return {
+          intent: 'call_contact',
+          spokenText: localizedText(
+            responseLanguage,
+            'Contact not found.',
+            'ಸಂಪರ್ಕ ಕಂಡುಬಂದಿಲ್ಲ.',
+            'संपर्क नहीं मिला।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingCallMatches: null,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+
+      if (outcome.matches.length === 1) {
+        const chosen = outcome.matches[0];
+        return executeDialContact(
+          chosen.name,
+          chosen.phoneNumber,
+          deps,
+          responseLanguage,
+          activeConversationId
+        );
+      }
+
+      const choicesText = outcome.matches
+        .map(
+          (m, idx) =>
+            `${idx + 1}. ${m.name}, ending in ${formatSpokenLastFour(m.phoneNumber)}`
+        )
+        .join('. ');
+      const promptMsg = localizedText(
+        responseLanguage,
+        `Found ${outcome.matches.length} contacts for ${command.action.query}: ${choicesText}. Say the option number or full name to call, or say cancel.`,
+        `${command.action.query} ಗಾಗಿ ${outcome.matches.length} ಸಂಪರ್ಕಗಳು ಕಂಡುಬಂದಿವೆ: ${choicesText}. ಕರೆ ಮಾಡಲು ಸಂಖ್ಯೆಯನ್ನು ಹೇಳಿ ಅಥವಾ ರದ್ದು ಎಂದು ಹೇಳಿ.`,
+        `${command.action.query} के लिए ${outcome.matches.length} संपर्क मिले: ${choicesText}. कॉल करने के लिए विकल्प संख्या बोलें या रद्द कहें।`
+      );
+      return {
+        intent: 'call_contact',
+        spokenText: promptMsg,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingCallMatches: outcome.matches,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'call_select_option': {
+      const idx = (command.action.optionIndex ?? 1) - 1;
+      const chosen = currentCallMatches[idx];
+      if (!chosen) {
+        return {
+          intent: 'call_select_option',
+          spokenText: 'That contact option is not valid. Please try your call command again.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingCallMatches: null,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      return executeDialContact(
+        chosen.name,
+        chosen.phoneNumber,
+        deps,
+        responseLanguage,
+        activeConversationId
+      );
+    }
+
+    case 'redial_last': {
+      const loadLastFn = deps.getLastDialedContact ?? getLastDialedContactRecord;
+      const last = await loadLastFn();
+      if (!last) {
+        return {
+          intent: 'redial_last',
+          spokenText: localizedText(
+            responseLanguage,
+            'No recently dialed number was found. Say Call followed by a contact name.',
+            'ಕೊನೆಯ ಕರೆ ಸಂಖ್ಯೆ ಕಂಡುಬಂದಿಲ್ಲ. ಕರೆ ಮಾಡಲು ಸಂಪರ್ಕದ ಹೆಸರನ್ನು ಹೇಳಿ.',
+            'कोई पिछला डायल किया गया नंबर नहीं मिला। कॉल के बाद संपर्क का नाम बोलें।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingCallMatches: null,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      return executeDialContact(
+        last.name,
+        last.phoneNumber,
+        deps,
+        responseLanguage,
+        activeConversationId
+      );
+    }
+
+    case 'emergency_sos': {
+      const sosPrompt = localizedText(
+        responseLanguage,
+        'Emergency SOS requested. Say yes to confirm sharing your current GPS location with your trusted family contacts, or say no to cancel.',
+        'ತುರ್ತು SOS ವಿನಂತಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಕುಟುಂಬ ಸಂಪರ್ಕಗಳಿಗೆ ಪ್ರಸ್ತುತ GPS ಸ್ಥಳವನ್ನು ಕಳುಹಿಸಲು ಹೌದು ಎಂದು ಹೇಳಿ, ಅಥವಾ ಬೇಡ ಎಂದು ಹೇಳಿ.',
+        'आपातकालीन SOS का अनुरोध किया गया है। अपने परिवार संपर्कों को वर्तमान GPS लोकेशन भेजने की पुष्टि के लिए हाँ कहें या नहीं कहें।'
+      );
+      return {
+        intent: 'emergency_sos',
+        spokenText: sosPrompt,
+        responseLanguage,
+        suggestedRoute: '/emergency-sos',
+        conversationId: activeConversationId,
+        pendingConfirmation: {
+          intent: 'emergency_sos',
+          promptMessage: sosPrompt,
+          cancelMessage: localizedText(
+            responseLanguage,
+            'Emergency SOS cancelled. No alert was sent.',
+            'ತುರ್ತು SOS ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+            'आपातकालीन SOS रद्द कर दिया गया। कोई अलर्ट नहीं भेजा गया।'
+          ),
+          confirm: async () => {
+            if (deps.triggerEmergencySos) {
+              const res = await deps.triggerEmergencySos();
+              return {
+                success: res.ok,
+                spokenMessage: res.spokenMessage,
+                alreadySpoken: true,
+              };
+            }
+            return {
+              success: false,
+              spokenMessage:
+                'Emergency service is unavailable right now. Opening Emergency SOS screen.',
+            };
+          },
+        },
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'emergency_stop_sharing': {
+      if (deps.stopEmergencySharing) {
+        const msg = await deps.stopEmergencySharing();
+        return {
+          intent: 'emergency_stop_sharing',
+          spokenText: msg,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: false,
+          executed: true,
+        };
+      }
+      return {
+        intent: 'emergency_stop_sharing',
+        spokenText: 'Live location sharing is not active.',
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: false,
+      };
+    }
+
+    case 'emergency_test_alert': {
+      if (deps.runTestEmergencyAlert) {
+        const res = await deps.runTestEmergencyAlert();
+        return {
+          intent: 'emergency_test_alert',
+          spokenText: res.summary,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: false,
+          executed: res.ready,
+        };
+      }
+      return {
+        intent: 'emergency_test_alert',
+        spokenText: 'Emergency test service is unavailable right now.',
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: false,
+      };
+    }
+
+    case 'test_speech': {
+      const rateLabel =
+        settings.speechRate === 2
+          ? '2x'
+          : settings.speechRate === 1
+            ? '1x'
+            : `${settings.speechRate}x`;
+      return {
+        intent: 'test_speech',
+        spokenText: `${SUPPORTED_LANGUAGES[responseLanguage].sampleVoicePhrase} Speech rate is ${rateLabel}.`,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
     case 'set_speech_rate': {
       try {
+        const nextRate = command.action.speechRate as SpeechRateOption;
         await deps.updateSettings({
-          speechRate: command.action.speechRate as SpeechRateOption,
+          speechRate: nextRate,
         });
         return {
           intent: 'change_speech_rate',
           spokenText: command.responseText,
           responseLanguage,
+          updatedSpeechRate: nextRate,
           conversationId: activeConversationId,
           pendingConfirmation: null,
           shouldSpeak: true,
@@ -1996,6 +2425,408 @@ export async function handleVoiceCommand(
           executed: false,
         };
       }
+    }
+
+    case 'memory_save': {
+      if (!deps.memoryExtract || !deps.memorySave) {
+        return {
+          intent: 'memory_save',
+          spokenText: localizedText(
+            responseLanguage,
+            'Smart Memory is not ready right now.',
+            'ಸ್ಮಾರ್ಟ್ ಮೆಮೊರಿ ಸಿದ್ಧವಾಗಿಲ್ಲ.',
+            'स्मार्ट मेमोरी अभी तैयार नहीं है।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      const draft = await deps.memoryExtract(command.action.utterance);
+      const confirmPrompt = localizedText(
+        responseLanguage,
+        `I will save "${draft.title}" under ${draft.category}: ${draft.content}. Should I save this? Say yes to confirm or no to cancel.`,
+        `"${draft.title}" ಅನ್ನು ${draft.category} ಅಡಿಯಲ್ಲಿ ಉಳಿಸಬೇಕೇ? ದೃಢೀಕರಿಸಲು ಹೌದು ಅಥವಾ ರದ್ದು ಮಾಡಲು ಬೇಡ ಎಂದು ಹೇಳಿ.`,
+        `क्या मैं "${draft.title}" को ${draft.category} में सेव करूँ? पुष्टि के लिए हाँ या रद्द करने के लिए नहीं बोलें।`
+      );
+      const saveFn = deps.memorySave;
+      return {
+        intent: 'memory_save',
+        spokenText: confirmPrompt,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: {
+          intent: 'memory_save',
+          promptMessage: confirmPrompt,
+          cancelMessage: localizedText(
+            responseLanguage,
+            'Memory save cancelled.',
+            'ಮೆಮೊರಿ ಉಳಿಸುವುದು ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+            'मेमोरी सेव करना रद्द कर दिया गया।'
+          ),
+          confirm: async () => {
+            const saved = await saveFn({
+              title: draft.title,
+              content: draft.content,
+              category: draft.category,
+              keywords: draft.keywords,
+              isImportant: draft.isImportant,
+            });
+            return {
+              success: true,
+              spokenMessage: localizedText(
+                responseLanguage,
+                `${saved.title} has been saved successfully.`,
+                `${saved.title} ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ.`,
+                `${saved.title} सफलतापूर्वक सेव हो गया है।`
+              ),
+            };
+          },
+        },
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_recall': {
+      if (!deps.memoryRecall) {
+        return {
+          intent: 'memory_recall',
+          spokenText: 'Smart Memory search is not ready right now.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      const result = await deps.memoryRecall(command.action.query);
+      if (result.multipleMatches && result.matches.length > 1) {
+        const matchedNotes = result.matches.map((m) => m.memory);
+        return {
+          intent: 'memory_recall',
+          spokenText: result.answerText,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingMemoryMatches: matchedNotes,
+          pendingMemoryOperation: 'read',
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: true,
+        };
+      }
+      return {
+        intent: 'memory_recall',
+        spokenText: result.answerText,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingMemoryMatches: null,
+        pendingMemoryOperation: null,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_list_recent': {
+      const all = deps.memoryList ? deps.memoryList() : [];
+      const listCategory =
+        command.action.type === 'memory_list_recent'
+          ? command.action.category
+          : undefined;
+      const filtered = listCategory
+        ? all.filter((m) => m.category === listCategory)
+        : all;
+      if (filtered.length === 0) {
+        return {
+          intent: 'memory_list_recent',
+          spokenText: localizedText(
+            responseLanguage,
+            "I couldn't find any saved memories in that list.",
+            'ಆ ಪಟ್ಟಿಯಲ್ಲಿ ಯಾವುದೇ ಉಳಿಸಿದ ಮೆಮೊರಿಗಳು ಕಂಡುಬಂದಿಲ್ಲ.',
+            'उस सूची में कोई सेव की गई मेमोरी नहीं मिली।'
+          ),
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: true,
+        };
+      }
+      const summary = filtered
+        .slice(0, 3)
+        .map((m, idx) => `${idx + 1}. ${m.title}: ${m.content}`)
+        .join('. ');
+      return {
+        intent: 'memory_list_recent',
+        spokenText: summary,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_read_latest': {
+      const all = deps.memoryList ? deps.memoryList() : [];
+      const latest = all[0];
+      if (!latest) {
+        return {
+          intent: 'memory_read_latest',
+          spokenText: "I couldn't find that information in your saved memories.",
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: true,
+        };
+      }
+      return {
+        intent: 'memory_read_latest',
+        spokenText: `Your latest note is ${latest.title}. ${latest.content}`,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_update': {
+      if (!deps.memoryRecall || !deps.memoryEdit) {
+        return {
+          intent: 'memory_update',
+          spokenText: 'Smart Memory update is unavailable right now.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      const searchResult = await deps.memoryRecall(command.action.targetQuery);
+      const matches = searchResult.matches.map((m) => m.memory);
+      if (matches.length === 0) {
+        return {
+          intent: 'memory_update',
+          spokenText: "I couldn't find that information in your saved memories.",
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      if (matches.length > 1 && searchResult.multipleMatches) {
+        const list = matches
+          .slice(0, 3)
+          .map((m, i) => `${i + 1}. ${m.title}`)
+          .join('. ');
+        return {
+          intent: 'memory_update',
+          spokenText: `I found multiple matching notes: ${list}. Say option 1 or 2 to choose which one to read.`,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingMemoryMatches: matches.slice(0, 3),
+          pendingMemoryOperation: 'read',
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: true,
+        };
+      }
+      const target = matches[0];
+      const newValueMatch = command.action.utterance.match(/\s+(?:to|with)\s+(.+)$/i);
+      const nextContent = newValueMatch?.[1]?.trim() || target.content;
+      const editFn = deps.memoryEdit;
+      const promptMsg = `Found ${target.title}: ${target.content}. Update it to "${nextContent}"? Say yes to confirm or no to cancel.`;
+      return {
+        intent: 'memory_update',
+        spokenText: promptMsg,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: {
+          intent: 'memory_update',
+          promptMessage: promptMsg,
+          cancelMessage: 'Memory update cancelled.',
+          confirm: async () => {
+            const updated = await editFn(target.memoryId, { content: nextContent });
+            return {
+              success: Boolean(updated),
+              spokenMessage: updated
+                ? `${updated.title} has been updated successfully.`
+                : 'Failed to update memory.',
+            };
+          },
+        },
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_delete': {
+      if (!deps.memoryRecall || !deps.memoryRemove) {
+        return {
+          intent: 'memory_delete',
+          spokenText: 'Smart Memory deletion is unavailable right now.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      const searchResult = await deps.memoryRecall(command.action.targetQuery);
+      const matches = searchResult.matches.map((m) => m.memory);
+      if (matches.length === 0) {
+        return {
+          intent: 'memory_delete',
+          spokenText: "I couldn't find that information in your saved memories.",
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      if (matches.length > 1 && searchResult.multipleMatches) {
+        const list = matches
+          .slice(0, 3)
+          .map((m, i) => `${i + 1}. ${m.title}`)
+          .join('. ');
+        return {
+          intent: 'memory_delete',
+          spokenText: `Multiple notes matched: ${list}. Say option 1 or 2 to read it first before deleting.`,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingMemoryMatches: matches.slice(0, 3),
+          pendingMemoryOperation: 'delete',
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: true,
+        };
+      }
+      const target = matches[0];
+      const removeFn = deps.memoryRemove;
+      const promptMsg = `Selected note: ${target.title}. ${target.content}. Are you sure you want to delete it? Say yes to confirm or no to cancel.`;
+      return {
+        intent: 'memory_delete',
+        spokenText: promptMsg,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: {
+          intent: 'memory_delete',
+          promptMessage: promptMsg,
+          cancelMessage: 'Memory deletion cancelled.',
+          confirm: async () => {
+            await removeFn(target.memoryId);
+            return {
+              success: true,
+              spokenMessage: `${target.title} has been deleted.`,
+            };
+          },
+        },
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_delete_range': {
+      if (!deps.memoryRemoveByDate) {
+        return {
+          intent: 'memory_delete_range',
+          spokenText: 'Smart Memory bulk deletion is unavailable right now.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      const filter = command.action.dateFilter;
+      const removeRangeFn = deps.memoryRemoveByDate;
+      const label = filter.replace('_', ' ');
+      const promptMsg = `Are you sure you want to delete all saved memories from ${label}? Say yes to confirm or no to cancel.`;
+      return {
+        intent: 'memory_delete_range',
+        spokenText: promptMsg,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingConfirmation: {
+          intent: 'memory_delete_range',
+          promptMessage: promptMsg,
+          cancelMessage: 'Bulk deletion cancelled.',
+          confirm: async () => {
+            const count = await removeRangeFn(filter);
+            return {
+              success: true,
+              spokenMessage:
+                count > 0
+                  ? `Deleted ${count} saved ${count === 1 ? 'memory' : 'memories'} from ${label}.`
+                  : `No saved memories were found from ${label}.`,
+            };
+          },
+        },
+        shouldSpeak: true,
+        executed: true,
+      };
+    }
+
+    case 'memory_select_option': {
+      const idx = (command.action.optionIndex ?? 1) - 1;
+      const chosen = context.pendingMemoryMatches?.[idx];
+      if (!chosen) {
+        return {
+          intent: 'memory_select_option',
+          spokenText: 'That memory option is not valid. Please ask your question again.',
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingMemoryMatches: null,
+          pendingMemoryOperation: null,
+          pendingConfirmation: null,
+          shouldSpeak: true,
+          executed: false,
+        };
+      }
+      if (context.pendingMemoryOperation === 'delete' && deps.memoryRemove) {
+        const removeFn = deps.memoryRemove;
+        const promptMsg = `Selected ${chosen.title}: ${chosen.content}. Are you sure you want to delete it? Say yes to confirm.`;
+        return {
+          intent: 'memory_select_option',
+          spokenText: promptMsg,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingMemoryMatches: null,
+          pendingMemoryOperation: null,
+          pendingConfirmation: {
+            intent: 'memory_delete',
+            promptMessage: promptMsg,
+            cancelMessage: 'Memory deletion cancelled.',
+            confirm: async () => {
+              await removeFn(chosen.memoryId);
+              return {
+                success: true,
+                spokenMessage: `${chosen.title} has been deleted.`,
+              };
+            },
+          },
+          shouldSpeak: true,
+          executed: true,
+        };
+      }
+      return {
+        intent: 'memory_select_option',
+        spokenText: `${chosen.title}. ${chosen.content}`,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingMemoryMatches: null,
+        pendingMemoryOperation: null,
+        pendingConfirmation: null,
+        shouldSpeak: true,
+        executed: true,
+      };
     }
 
     case 'logout': {

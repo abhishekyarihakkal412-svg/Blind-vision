@@ -66,24 +66,28 @@ export function SmartMapView({
   <div id="map"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    var map = L.map('map').setView([${centerLat}, ${centerLng}], 16);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap'
-    }).addTo(map);
-    if (${hasFix ? 'true' : 'false'}) {
-      L.circleMarker([${centerLat}, ${centerLng}], {
-        radius: 8, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.9
-      }).addTo(map).bindPopup('You are here');
-    }
-    var dest = ${destJson};
-    if (dest) {
-      L.marker([dest.lat, dest.lng]).addTo(map).bindPopup(dest.name);
-    }
-    var pts = ${polyJson};
-    if (pts && pts.length > 1) {
-      var line = L.polyline(pts, { color: '#22d3ee', weight: 5 }).addTo(map);
-      map.fitBounds(line.getBounds(), { padding: [24, 24] });
+    if (typeof L !== 'undefined') {
+      var map = L.map('map').setView([${centerLat}, ${centerLng}], 16);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      }).addTo(map);
+      if (${hasFix ? 'true' : 'false'}) {
+        L.circleMarker([${centerLat}, ${centerLng}], {
+          radius: 8, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.9
+        }).addTo(map).bindPopup('You are here');
+      }
+      var dest = ${destJson};
+      if (dest) {
+        L.marker([dest.lat, dest.lng]).addTo(map).bindPopup(dest.name);
+      }
+      var pts = ${polyJson};
+      if (pts && pts.length > 1) {
+        var line = L.polyline(pts, { color: '#22d3ee', weight: 5 }).addTo(map);
+        map.fitBounds(line.getBounds(), { padding: [24, 24] });
+      }
+    } else {
+      document.getElementById('map').innerHTML = '<div style="color:#94a3b8;font-family:sans-serif;padding:16px;text-align:center;">Map preview offline — spoken GPS walking directions remain active below.</div>';
     }
   </script>
 </body>

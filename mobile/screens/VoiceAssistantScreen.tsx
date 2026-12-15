@@ -10,7 +10,7 @@ import {
   SUPPORTED_LANGUAGES,
 } from '@/constants';
 import { useAccessibility, useVoiceAssistant } from '@/hooks';
-import { getSuggestedVoiceCommands } from '@/services';
+import { getSuggestedVoiceCommands, safeGoBack } from '@/services';
 import {
   AccessibleButton,
   AccessibleInput,
@@ -201,7 +201,7 @@ export function VoiceAssistantScreen() {
           fullWidth={false}
           onPress={() => {
             stopAudio();
-            router.back();
+            safeGoBack('/dashboard', '/voice-assistant');
           }}
           style={styles.compactButton}
         />

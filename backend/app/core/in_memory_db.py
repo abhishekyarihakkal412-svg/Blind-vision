@@ -24,7 +24,13 @@ class InMemoryCollection:
         self._on_change = on_change
 
     def _matches(self, row: Dict[str, Any], query: Dict[str, Any]) -> bool:
-        return all(row.get(k) == v for k, v in query.items())
+        for k, v in query.items():
+            if isinstance(v, dict) and "$in" in v:
+                if row.get(k) not in v["$in"]:
+                    return False
+            elif row.get(k) != v:
+                return False
+        return True
 
     def _flush(self) -> None:
         if self._on_change is not None:
@@ -58,6 +64,20 @@ class InMemoryCollection:
                 return
         if upsert and "$set" in update:
             self._rows.append({**query, **update["$set"]})
+            self._flush()
+
+    async def update_many(
+        self,
+        query: Dict[str, Any],
+        update: Dict[str, Any],
+    ) -> None:
+        changed = False
+        for idx, row in enumerate(self._rows):
+            if self._matches(row, query):
+                if "$set" in update:
+                    self._rows[idx] = {**row, **update["$set"]}
+                    changed = True
+        if changed:
             self._flush()
 
     async def delete_one(self, query: Dict[str, Any]) -> InMemoryDeleteResult:

@@ -44,6 +44,12 @@ export function LoginScreen() {
   guestRef.current = handleGuestMode;
 
   useEffect(() => {
+    announce(
+      'Sign In screen. Enter your email and password, tap Continue in Guest Demo Mode, or use the Voice button to say Guest demo mode.'
+    );
+  }, [announce]);
+
+  useEffect(() => {
     return registerScreenActions('login', {
       describeScreen: () =>
         'You are on the Sign In screen. Enter email and password, or use Voice commands to say Guest demo mode, Open settings, or Switch language.',

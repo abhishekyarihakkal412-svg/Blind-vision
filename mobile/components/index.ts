@@ -6,6 +6,7 @@ export { AccessibleSwitchRow } from './AccessibleSwitchRow';
 export { AccessibleText } from './AccessibleText';
 export type { TextTone, TextVariant } from './AccessibleText';
 export { ConfirmDialog } from './ConfirmDialog';
+export { EmergencyContactsSection } from './EmergencyContactsSection';
 export { FeatureCard } from './FeatureCard';
 export { GlobalVoiceBar } from './GlobalVoiceBar';
 export { LanguageSelector } from './LanguageSelector';

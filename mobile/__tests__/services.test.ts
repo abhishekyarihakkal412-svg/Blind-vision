@@ -82,20 +82,73 @@ describe('VisionMate core services', () => {
     expect(qa.answer).toContain('Tuesday');
   });
 
-  it('includes uncertainty disclosure in vision preview mode', async () => {
-    const result = await analyzeVisionImage(
-      {
-        uri: 'file:///photo.jpg',
-        width: 1200,
-        height: 900,
-        source: 'camera',
-      },
-      'read-text',
-      'en'
-    );
-    expect(result.isPreviewMode).toBe(true);
-    expect(result.confidence).toBe('preview');
-    expect(result.uncertaintyNote.length).toBeGreaterThan(20);
+  it('connects to POST /api/vision/analyze with multipart/form-data and never returns fake preview text when unconfigured', async () => {
+    const Constants = require('expo-constants').default;
+    const origExtra = Constants.expoConfig?.extra;
+    if (Constants.expoConfig) {
+      Constants.expoConfig.extra = {};
+    }
+
+    await expect(
+      analyzeVisionImage(
+        {
+          uri: 'file:///photo.jpg',
+          width: 1200,
+          height: 900,
+          source: 'camera',
+        },
+        'read-text',
+        'en'
+      )
+    ).rejects.toThrow(/Backend server URL is not configured/i);
+
+    process.env.EXPO_PUBLIC_API_URL = 'http://10.221.224.16:8000';
+    const originalFetch = globalThis.fetch;
+    let calledUrl = '';
+    let calledMethod = '';
+    let sentFormData = false;
+
+    globalThis.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      calledUrl = String(url);
+      calledMethod = String(init?.method ?? 'GET');
+      sentFormData = init?.body instanceof FormData;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          description: 'A white ceramic mug on a wooden desk.',
+          detected_text: 'VISIONMATE',
+          confidence: 'high',
+          uncertainty_note: 'Verify small print carefully.',
+          used_ai: true,
+        }),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      const result = await analyzeVisionImage(
+        {
+          uri: 'file:///photo.jpg',
+          width: 1200,
+          height: 900,
+          source: 'camera',
+        },
+        'general',
+        'en'
+      );
+      expect(calledUrl).toBe('http://10.221.224.16:8000/api/vision/analyze');
+      expect(calledMethod).toBe('POST');
+      expect(sentFormData).toBe(true);
+      expect(result.isPreviewMode).toBe(false);
+      expect(result.description).toBe('A white ceramic mug on a wooden desk.');
+      expect(result.detectedText).toBe('VISIONMATE');
+      expect(result.confidence).toBe('high');
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (Constants.expoConfig) {
+        Constants.expoConfig.extra = origExtra;
+      }
+    }
   });
 
   it('generates structured resume and email drafts and sorts tasks by priority', async () => {

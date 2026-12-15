@@ -61,7 +61,7 @@ async def register(
             "high_contrast": False,
             "font_scale": 1,
             "voice_feedback_enabled": True,
-            "speech_rate": 1,
+            "speech_rate": 1.25,
             "haptic_feedback_enabled": True,
             "reduce_motion": False,
             "language": payload.preferred_language,

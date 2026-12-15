@@ -61,7 +61,12 @@ export function SplashScreen() {
   useEffect(() => {
     if (!isLoaded || !isHydrated) return;
 
-    announce('VisionMate is ready. Opening next screen.', {
+    const welcomeAnnouncement = !hasCompletedOnboarding
+      ? 'Welcome to VisionMate. I am your accessibility assistant. Starting voice-guided setup.'
+      : session
+        ? 'VisionMate is ready. Opening your assistant.'
+        : 'VisionMate is ready. Opening sign in.';
+    announce(welcomeAnnouncement, {
       speak: settings.voiceFeedbackEnabled,
     });
     const timer = setTimeout(() => {

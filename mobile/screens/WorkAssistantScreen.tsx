@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { MIN_TOUCH_TARGET, RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands, useWorkAssistant } from '@/hooks';
+import { safeGoBack } from '@/services';
 import {
   AccessibleButton,
   AccessibleInput,
@@ -34,7 +35,7 @@ const TONE_OPTIONS: { value: EmailTone; label: string }[] = [
  * Always requires explicit confirmation before any external email or share action.
  */
 export function WorkAssistantScreen() {
-  const { palette, scaleFont, triggerHaptic } = useAccessibility();
+  const { palette, scaleFont, triggerHaptic, announce } = useAccessibility();
   const { session } = useAuth();
   const { registerScreenActions } = useVoiceCommands();
   const {
@@ -62,6 +63,12 @@ export function WorkAssistantScreen() {
   } = useWorkAssistant();
 
   const [activeTab, setActiveTab] = useState<WorkTab>('tasks');
+
+  useEffect(() => {
+    announce(
+      'Work Assistant ready. Manage tasks, draft emails, or build your resume. Say Show my tasks, Create my resume, or Draft an email.'
+    );
+  }, [announce]);
 
   // Task form state
   const [taskTitle, setTaskTitle] = useState('');
@@ -373,7 +380,7 @@ export function WorkAssistantScreen() {
           fullWidth={false}
           onPress={() => {
             stopAudio();
-            router.back();
+            safeGoBack('/dashboard', '/work-assistant');
           }}
           style={styles.compactBtn}
         />

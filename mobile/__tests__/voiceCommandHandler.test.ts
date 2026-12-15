@@ -809,4 +809,279 @@ describe('VoiceCommandHandler end-to-end 12 action scenarios', () => {
     });
     expect(wakePrefixed.navigatedTo).toBe('/accessibility-settings');
   });
+
+  it('handles voice calling (single match, multi-match disambiguation, not found, permission denied, redial), SOS, and 2x speech rate', async () => {
+    const env = createMockEnv();
+    const dialedCalls: Array<{ name: string; phone: string }> = [];
+    const preDialAnnouncements: string[] = [];
+    let sosTriggered = 0;
+    let sosStopped = 0;
+
+    env.deps.speakBeforeDial = (msg) => {
+      preDialAnnouncements.push(msg);
+    };
+    env.deps.openNativeDialer = async (name, phone) => {
+      dialedCalls.push({ name, phone });
+      return { ok: true, message: `Calling ${name}.` };
+    };
+    env.deps.triggerEmergencySos = async () => {
+      sosTriggered += 1;
+      return {
+        ok: true,
+        spokenMessage: 'Emergency alert sent with your location map link.',
+      };
+    };
+    env.deps.stopEmergencySharing = async () => {
+      sosStopped += 1;
+      return 'Live location sharing stopped.';
+    };
+
+    // Default speech rate must be 1.25x
+    expect(env.getSettings().speechRate).toBe(1.25);
+
+    // 1. Speech rate 2x command updates settings & speaks confirmation at 2x
+    const rateRes = await handleVoiceCommand({
+      rawText: 'Set speech rate to 2x.',
+      currentScreen: 'accessibility-settings',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(rateRes.executed).toBe(true);
+    expect(rateRes.updatedSpeechRate).toBe(2);
+    expect(rateRes.spokenText).toBe('Speech rate changed to 2x.');
+    expect(env.getSettings().speechRate).toBe(2);
+
+    // 2. Contact permission denied
+    env.deps.searchCallableContacts = async () => ({
+      matches: [],
+      permissionStatus: 'denied',
+      permissionMessage: 'Contacts permission was denied.',
+    });
+    const permDenied = await handleVoiceCommand({
+      rawText: 'Call Abhishek',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(permDenied.executed).toBe(false);
+    expect(permDenied.spokenText).toContain('Contacts permission');
+
+    // 3. Contact not found
+    env.deps.searchCallableContacts = async () => ({
+      matches: [],
+      permissionStatus: 'granted',
+    });
+    const notFound = await handleVoiceCommand({
+      rawText: 'Call Unknown Person',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(notFound.executed).toBe(false);
+    expect(notFound.spokenText).toBe('Contact not found.');
+
+    // 4. Single exact match -> announces name before opening dialer
+    env.deps.searchCallableContacts = async () => ({
+      matches: [
+        {
+          id: 'c1',
+          name: 'Abhishek',
+          phoneNumber: '+919876543210',
+          source: 'device',
+        },
+      ],
+      permissionStatus: 'granted',
+    });
+    const exactDial = await handleVoiceCommand({
+      rawText: 'Call Abhishek',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(exactDial.executed).toBe(true);
+    expect(preDialAnnouncements).toContain('Calling Abhishek.');
+    expect(dialedCalls[0]).toEqual({ name: 'Abhishek', phone: '+919876543210' });
+
+    // 5. Multiple matches -> announces options and dials selected choice
+    env.deps.searchCallableContacts = async () => ({
+      matches: [
+        { id: 'c1', name: 'Abhishek Rao', phoneNumber: '+919876501111', source: 'device' },
+        { id: 'c2', name: 'Abhishek Kumar', phoneNumber: '+919876502222', source: 'device' },
+      ],
+      permissionStatus: 'granted',
+    });
+    const multiPrompt = await handleVoiceCommand({
+      rawText: 'Call Abhishek',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(multiPrompt.pendingCallMatches?.length).toBe(2);
+    expect(multiPrompt.spokenText).toContain('1. Abhishek Rao');
+    expect(multiPrompt.spokenText).toContain('2. Abhishek Kumar');
+
+    const pickSecond = await handleVoiceCommand({
+      rawText: '2',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: { pendingCallMatches: multiPrompt.pendingCallMatches ?? undefined },
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(pickSecond.executed).toBe(true);
+    expect(dialedCalls[1]).toEqual({ name: 'Abhishek Kumar', phone: '+919876502222' });
+
+    // 6. Redial last number
+    env.deps.getLastDialedContact = async () => ({
+      name: 'Abhishek Kumar',
+      phoneNumber: '+919876502222',
+      dialedAt: new Date().toISOString(),
+    });
+    const redialRes = await handleVoiceCommand({
+      rawText: 'Redial last number',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(redialRes.executed).toBe(true);
+    expect(dialedCalls.length).toBe(3);
+
+    // 7. Emergency SOS asks confirmation -> Yes triggers -> Stop sharing stops
+    const sosAsk = await handleVoiceCommand({
+      rawText: 'VisionMate, emergency.',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(sosAsk.pendingConfirmation).not.toBeNull();
+    expect(sosTriggered).toBe(0);
+
+    const sosConfirm = await handleVoiceCommand({
+      rawText: 'Yes',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: { hasPendingConfirmation: true },
+      pendingConfirmation: sosAsk.pendingConfirmation,
+      history: [],
+      deps: env.deps,
+    });
+    expect(sosConfirm.executed).toBe(true);
+    expect(sosTriggered).toBe(1);
+
+    const sosStop = await handleVoiceCommand({
+      rawText: 'Stop sharing',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(sosStop.executed).toBe(true);
+    expect(sosStopped).toBe(1);
+  });
+
+  it('handles Go back safely across Home, Settings, AI Vision, Document Assistant, Navigation, and empty stack boundaries', async () => {
+    const env = createMockEnv();
+
+    // Home -> Go back announces "You are already on the home screen." without calling router.back()
+    const homeBack = await handleVoiceCommand({
+      rawText: 'Go back.',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(homeBack.executed).toBe(false);
+    expect(homeBack.spokenText).toBe('You are already on the home screen.');
+    expect(env.getGoBackCalls()).toBe(0);
+
+    // Home -> Settings -> Go back
+    await handleVoiceCommand({
+      rawText: 'Open settings',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    const settingsBack = await handleVoiceCommand({
+      rawText: 'Previous page.',
+      currentScreen: 'accessibility-settings',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(settingsBack.executed).toBe(true);
+    expect(settingsBack.spokenText).toBe('Going back.');
+    expect(env.getGoBackCalls()).toBe(1);
+
+    // AI Vision -> Back
+    const visionBack = await handleVoiceCommand({
+      rawText: 'Back.',
+      currentScreen: 'vision',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(visionBack.executed).toBe(true);
+    expect(env.getGoBackCalls()).toBe(2);
+
+    // Document Assistant -> Return to previous screen
+    const docBack = await handleVoiceCommand({
+      rawText: 'Return to previous screen.',
+      currentScreen: 'document-reader',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(docBack.executed).toBe(true);
+    expect(env.getGoBackCalls()).toBe(3);
+
+    // Navigation with empty stack (canGoBack = false) -> falls back to /dashboard instead of throwing GO_BACK
+    env.setCanGoBack(false);
+    const navEmptyStackBack = await handleVoiceCommand({
+      rawText: 'Navigate back.',
+      currentScreen: 'navigation',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(navEmptyStackBack.executed).toBe(true);
+    expect(navEmptyStackBack.navigatedTo).toBe('/dashboard');
+    expect(env.getGoBackCalls()).toBe(3);
+  });
 });
