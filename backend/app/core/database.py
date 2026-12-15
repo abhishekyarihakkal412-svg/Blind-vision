@@ -27,6 +27,8 @@ async def connect_to_mongo() -> None:
     client = AsyncIOMotorClient(
         settings.mongodb_uri,
         serverSelectionTimeoutMS=2000,
+        connectTimeoutMS=2000,
+        socketTimeoutMS=4000,
     )
     db = client[settings.mongodb_db_name]
 
