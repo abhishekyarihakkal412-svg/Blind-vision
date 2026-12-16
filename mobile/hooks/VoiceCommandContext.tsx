@@ -382,38 +382,44 @@ export function VoiceCommandProvider({
       clearResumeTimer();
       const current = settingsRef.current;
 
-      // In passive continuous loop with wake word active, ignore background chatter
-      // unless "Hey VisionMate" / "VisionMate" is spoken (or confirmation is pending)
+      // Always detect "Hey VisionMate" wake word whether in continuous loop OR manual/typed mic tap.
+      // In continuous passive loop with wake word active, ignore background chatter that lacks the wake word.
       let effectiveText = cleaned;
-      const wakeGateActive =
+      const isContinuousPassive =
         Boolean(options?.fromContinuousLoop) &&
         (current.wakeWordEnabled ?? true) &&
         !awaitingWakeCommandRef.current &&
         !pendingConfirmationRef.current;
 
-      if (wakeGateActive) {
+      if (!awaitingWakeCommandRef.current && !pendingConfirmationRef.current) {
         const wakeMatch = parseWakeWordUtterance(cleaned);
-        if (!wakeMatch.detected) {
+        if (isContinuousPassive && !wakeMatch.detected) {
           setLiveTranscript('');
           updateAssistantState('idle');
           scheduleContinuousResume();
           return;
         }
-        if (!wakeMatch.remainingCommand) {
-          awaitingWakeCommandRef.current = true;
-          setAwaitingWakeCommand(true);
-          setLiveTranscript('');
-          triggerHaptic('success');
-          const wakeReply =
-            current.language === 'kn'
-              ? 'ಹೇಳಿ, ಕೇಳುತ್ತಿದ್ದೇನೆ.'
-              : current.language === 'hi'
-                ? 'हाँ, बोलिए।'
-                : 'Yes, listening.';
-          speakResponse(wakeReply, current.language);
-          return;
+        if (wakeMatch.detected) {
+          if (!wakeMatch.remainingCommand) {
+            awaitingWakeCommandRef.current = true;
+            setAwaitingWakeCommand(true);
+            setLiveTranscript('');
+            triggerHaptic('success');
+            const wakeReply =
+              current.language === 'kn'
+                ? 'ಹೇಳಿ, ಕೇಳುತ್ತಿದ್ದೇನೆ.'
+                : current.language === 'hi'
+                  ? 'हाँ, बोलिए।'
+                  : 'Yes, listening.';
+            speakResponse(wakeReply, current.language, () => {
+              if (appStateRef.current === 'active') {
+                startListeningRef.current(Boolean(options?.fromContinuousLoop)).catch(() => { });
+              }
+            });
+            return;
+          }
+          effectiveText = wakeMatch.remainingCommand;
         }
-        effectiveText = wakeMatch.remainingCommand;
       }
 
       if (awaitingWakeCommandRef.current) {
@@ -627,6 +633,7 @@ export function VoiceCommandProvider({
       }
 
       let gotFinalResult = false;
+      let latestPartial = '';
 
       const activeSess = startSpeechRecognitionSession(
         settingsRef.current.language,
@@ -638,6 +645,7 @@ export function VoiceCommandProvider({
             }
           },
           onPartialResult: (partial) => {
+            latestPartial = partial;
             setLiveTranscript(partial);
           },
           onFinalResult: (finalText) => {
@@ -654,10 +662,10 @@ export function VoiceCommandProvider({
               }
               return;
             }
-            // In continuous passive/wake-word mode, silent timeouts simply resume waiting cleanly
+            // In continuous passive/wake-word mode, transient timeouts or busy signals resume cleanly
             if (
               continuousRef.current &&
-              (code === 'no-speech' || code === 'speech-timeout') &&
+              (code === 'no-speech' || code === 'speech-timeout' || code === 'busy') &&
               appStateRef.current === 'active'
             ) {
               if (awaitingWakeCommandRef.current) {
@@ -682,6 +690,12 @@ export function VoiceCommandProvider({
           onEnd: () => {
             activeSessionRef.current = null;
             if (!gotFinalResult) {
+              const fallbackText = latestPartial.trim();
+              if (fallbackText) {
+                gotFinalResult = true;
+                submitCommandText(fallbackText, { fromContinuousLoop });
+                return;
+              }
               if (assistantStateRef.current === 'listening') {
                 updateAssistantState('idle');
               }

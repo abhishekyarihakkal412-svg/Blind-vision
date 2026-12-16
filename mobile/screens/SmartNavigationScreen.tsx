@@ -731,6 +731,10 @@ export function SmartNavigationScreen() {
         currentLocation={currentLocation}
         destination={selectedDestination}
         route={activeRoute}
+        nearbyPlaces={searchResults}
+        onRecenterLocation={() => {
+          void ensureLocationFix();
+        }}
       />
 
       {/* Safe Indoor Route Simulator */}

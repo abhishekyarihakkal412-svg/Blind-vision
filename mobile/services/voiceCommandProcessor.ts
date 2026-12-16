@@ -104,8 +104,13 @@ const WAKE_PHRASES = [
   'hey vision mate',
   'hey visionmate',
   'hey vision made',
+  'hey vision make',
+  'hey vision weight',
+  'hey vision meet',
   'hey vision net',
+  'hey mission mate',
   'a vision mate',
+  'a visionmate',
   'ok vision mate',
   'ok visionmate',
   'hi vision mate',
@@ -115,6 +120,7 @@ const WAKE_PHRASES = [
   'vision mate',
   'visionmate',
   'vision made',
+  'vision make',
   'vision net',
   'ಹೇ ವಿಷನ್‌ಮೇಟ್',
   'ಹೇ ವಿಷನ್ ಮೇಟ್',
@@ -1089,6 +1095,7 @@ export function processVoiceCommand(
     }
     return {
       intent: 'follow_up_repeat',
+      action: { type: 'repeat_last' },
       responseText: localizedText(
         currentLanguage,
         'There is no previous response in this session to repeat yet.',

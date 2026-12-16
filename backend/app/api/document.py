@@ -160,6 +160,39 @@ async def read_document(
         language=payload.language,
     )
 
+    enriched_pages = []
+    for idx, page in enumerate(pages):
+        page_dict = dict(page) if isinstance(page, dict) else page.model_dump()
+        page_text = str(page_dict.get("text", ""))
+        page_headings = list(page_dict.get("headings") or [])
+        if not page_text.strip():
+            p_summary = "No readable text could be extracted from this page."
+            p_points: List[str] = []
+        elif len(pages) == 1:
+            p_summary = summary
+            p_points = list(key_points)
+        elif idx < 15:
+            p_summary, p_points, _, _ = summarize_and_answer_document(
+                extracted_text=page_text,
+                language=payload.language,
+            )
+        else:
+            # For very large documents beyond 15 pages, build a fast extractive summary
+            first_sentences = [s.strip() for s in page_text.replace("\n", " ").split(".") if s.strip()]
+            p_summary = ". ".join(first_sentences[:2]) + ("." if first_sentences else "")
+            p_points = first_sentences[:3]
+
+        main_topic = (
+            page_headings[0]
+            if page_headings
+            else (p_points[0][:80] if p_points else f"Page {page_dict.get('page_number', idx + 1)}")
+        )
+        page_dict["exact_content"] = page_text
+        page_dict["summary"] = p_summary
+        page_dict["main_topic"] = main_topic
+        page_dict["key_points"] = p_points
+        enriched_pages.append(page_dict)
+
     await db[DOCUMENTS_COLLECTION].update_one(
         {"id": payload.document_id},
         {
@@ -179,6 +212,7 @@ async def read_document(
 
     return DocumentReadResponse(
         document_id=doc["id"],
+        document_name=doc["file_name"],
         file_name=doc["file_name"],
         extraction_method=method,
         extracted_text=extracted_text,
@@ -188,8 +222,9 @@ async def read_document(
             "OCR and AI summaries may misread faded print, handwriting, or complex tables. "
             "Always verify critical names, amounts, and dates." + truncation_warning
         ),
+        total_pages=page_count,
         page_count=page_count,
-        pages=pages,
+        pages=enriched_pages,
         headings=headings,
         tables=tables,
         was_truncated=was_truncated,

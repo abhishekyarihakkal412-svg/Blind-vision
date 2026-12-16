@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Share } from 'react-native';
+import { Linking, Platform, Share } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   clearCompletedWorkTasks,
   createWorkTask,
   fetchWorkTasks,
   generateEmailDraft,
   generateResumeDraft,
+  generateResumePdfTextPayload,
   removeWorkTaskById,
   speakText,
   stopSpeech,
@@ -36,6 +38,13 @@ export type PendingWorkExternalAction =
       title: string;
       message: string;
       resumeText: string;
+    }
+  | {
+      type: 'export-pdf-resume';
+      title: string;
+      message: string;
+      resumeText: string;
+      fileName: string;
     };
 
 /**
@@ -264,6 +273,17 @@ export function useWorkAssistant() {
     });
   }, []);
 
+  const requestExportPdfResume = useCallback((draft: ResumeDraft, fullName: string) => {
+    const safeName = (fullName || 'Resume').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    setPendingAction({
+      type: 'export-pdf-resume',
+      title: 'Confirm Save & Export PDF Resume',
+      message: `Generate and save VisionMate_${safeName}.pdf on your device?`,
+      resumeText: draft.formattedText,
+      fileName: `VisionMate_${safeName}.pdf`,
+    });
+  }, []);
+
   const confirmPendingAction = useCallback(async () => {
     const action = pendingAction;
     setPendingAction(null);
@@ -278,6 +298,28 @@ export function useWorkAssistant() {
           title: 'VisionMate Resume Draft',
           message: action.resumeText,
         });
+      } else if (action.type === 'export-pdf-resume') {
+        const pdfPayload = generateResumePdfTextPayload(action.resumeText);
+        await AsyncStorage.setItem('@visionmate/last_saved_resume_pdf', pdfPayload).catch(() => {});
+        if (Platform.OS === 'web' && typeof document !== 'undefined') {
+          const blob = new Blob([pdfPayload], { type: 'application/pdf' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = action.fileName;
+          a.click();
+          URL.revokeObjectURL(url);
+          announce(`PDF resume saved as ${action.fileName}.`, { speak: true, interrupt: true });
+        } else {
+          await Share.share({
+            title: action.fileName,
+            message: action.resumeText,
+          });
+          announce(`Resume saved and ready to share as ${action.fileName}.`, {
+            speak: true,
+            interrupt: true,
+          });
+        }
       }
     } catch {
       const msg =
@@ -312,6 +354,7 @@ export function useWorkAssistant() {
     stopAudio,
     requestOpenEmailApp,
     requestShareResume,
+    requestExportPdfResume,
     confirmPendingAction,
     cancelPendingAction,
   };

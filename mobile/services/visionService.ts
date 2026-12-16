@@ -65,7 +65,75 @@ function getLocalizedUncertaintyNote(
     : 'AI descriptions may be uncertain or miss small details due to lighting or blur. Always verify critical information such as medication labels, expiry dates, or currency.';
 }
 
-const VISION_REQUEST_TIMEOUT_MS = 25000;
+const VISION_REQUEST_TIMEOUT_MS = 60000;
+
+function formatVisionHttpError(
+  status: number,
+  endpoint: string,
+  detail: string
+): string {
+  switch (status) {
+    case 401:
+      return 'Authentication required or expired (HTTP 401). Please sign in again or continue as Guest.';
+    case 403:
+      return 'Access denied by server (HTTP 403). Please check your account permissions.';
+    case 404:
+      return `Vision endpoint not found (HTTP 404) at ${endpoint}.`;
+    case 413:
+      return 'Captured image exceeds the 10 MB upload limit (HTTP 413). Please try again.';
+    case 422:
+      return `Invalid image upload request (HTTP 422). ${detail}`;
+    case 500:
+    case 502:
+    case 503:
+      return `Vision backend error (HTTP ${status}). ${detail}`;
+    default:
+      return `Vision analysis failed (HTTP ${status}). ${detail}`;
+  }
+}
+
+async function postVisionFormData(
+  endpoint: string,
+  formData: FormData,
+  accessToken?: string
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), VISION_REQUEST_TIMEOUT_MS);
+
+  try {
+    if (__DEV__) {
+      console.log(`[VisionMate] POST ${endpoint}`);
+    }
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: buildAuthHeaders(accessToken),
+      body: formData,
+      signal: controller.signal,
+    });
+    if (__DEV__) {
+      console.log(`[VisionMate] Vision HTTP status: ${response.status}`);
+    }
+    return response;
+  } catch (err) {
+    if (__DEV__) {
+      console.warn(
+        `[VisionMate] Vision network exception for ${endpoint}:`,
+        err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+      );
+    }
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        'Vision analysis timed out after 60 seconds. The server may be waking up—please tap Retry.'
+      );
+    }
+    const reason = err instanceof Error && err.message ? err.message : 'Network error';
+    throw new Error(
+      `Network error reaching ${endpoint} (${reason}). Check your internet connection and tap Retry.`
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 /**
  * Sends a captured or uploaded image to the VisionMate FastAPI backend
@@ -85,67 +153,90 @@ export async function analyzeVisionImage(
     );
   }
 
-  const formData = new FormData();
+  const endpoint = `${apiBaseUrl}/api/vision/analyze`;
   const fileName =
     image.fileName ||
     `vision_${Date.now()}.${image.mimeType?.includes('png') ? 'png' : 'jpg'}`;
   const mimeType = image.mimeType || 'image/jpeg';
 
-  if (image.base64) {
-    formData.append('image_base64', image.base64);
-  }
-  formData.append('focus_mode', focusMode);
-  formData.append('language', language);
-  formData.append('file_name', fileName);
-  formData.append('mime_type', mimeType);
+  const buildPayload = (useBase64Fallback: boolean): FormData => {
+    const formData = new FormData();
+    formData.append('focus_mode', focusMode);
+    formData.append('language', language);
+    formData.append('file_name', fileName);
+    formData.append('mime_type', mimeType);
 
-  if (Platform.OS === 'web') {
-    if (!image.base64) {
-      const blobRes = await fetch(image.uri);
-      const blob = await blobRes.blob();
-      formData.append('image', blob, fileName);
+    if (useBase64Fallback && image.base64) {
+      formData.append('image_base64', image.base64);
+      return formData;
     }
-  } else {
-    formData.append('image', {
-      uri: image.uri,
-      name: fileName,
-      type: mimeType,
-    } as unknown as Blob);
-  }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), VISION_REQUEST_TIMEOUT_MS);
+    if (Platform.OS === 'web') {
+      if (image.base64) {
+        formData.append('image_base64', image.base64);
+      }
+      return formData;
+    }
+
+    if (image.uri) {
+      const normalizedUri =
+        Platform.OS === 'android' &&
+        !image.uri.startsWith('file://') &&
+        !image.uri.startsWith('content://') &&
+        !image.uri.startsWith('http')
+          ? `file://${image.uri}`
+          : image.uri;
+      formData.append('image', {
+        uri: normalizedUri,
+        name: fileName,
+        type: mimeType,
+      } as unknown as Blob);
+    } else if (image.base64) {
+      formData.append('image_base64', image.base64);
+    }
+    return formData;
+  };
+
+  let primaryForm = buildPayload(false);
+  if (Platform.OS === 'web' && !image.base64 && image.uri) {
+    const blobRes = await fetch(image.uri);
+    const blob = await blobRes.blob();
+    primaryForm.append('image', blob, fileName);
+  }
 
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}/api/vision/analyze`, {
-      method: 'POST',
-      headers: buildAuthHeaders(accessToken),
-      body: formData,
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(
-        'Vision analysis timed out. Please check your connection to the backend server and tap Retry.'
-      );
+    response = await postVisionFormData(endpoint, primaryForm, accessToken);
+  } catch (primaryErr) {
+    // On Android, if streaming the file URI fails locally, retry once with base64 form field
+    if (
+      Platform.OS !== 'web' &&
+      image.base64 &&
+      !(primaryErr instanceof Error && primaryErr.message.includes('timed out'))
+    ) {
+      response = await postVisionFormData(endpoint, buildPayload(true), accessToken);
+    } else {
+      throw primaryErr;
     }
-    throw new Error(
-      `Unable to reach VisionMate backend at ${apiBaseUrl}. Ensure the FastAPI server is running on the same network and tap Retry.`
-    );
-  } finally {
-    clearTimeout(timeoutId);
   }
 
   if (!response.ok) {
-    const errorText = await parseErrorResponse(
+    const detail = await parseErrorResponse(
       response,
-      `Vision analysis request failed (${response.status}).`
+      `Request failed (${response.status}).`
     );
-    throw new Error(errorText);
+    if (__DEV__) {
+      console.warn(`[VisionMate] Vision HTTP ${response.status} body: ${detail}`);
+    }
+    throw new Error(formatVisionHttpError(response.status, endpoint, detail));
   }
 
   const data = (await response.json()) as BackendVisionResponse;
+  if (__DEV__) {
+    console.log(
+      `[VisionMate] Vision response used_ai=${String(data.used_ai)} confidence=${String(data.confidence)}`
+    );
+  }
   if (!data.description) {
     throw new Error('Backend returned an empty image description.');
   }

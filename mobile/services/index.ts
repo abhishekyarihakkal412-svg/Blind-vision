@@ -10,6 +10,7 @@ export * from './voiceCommandHandler';
 export * from './visionService';
 export * from './documentService';
 export * from './workService';
+export * from './voiceResumeService';
 export * from './conversationService';
 export * from './navigationService';
 export * from './contactsService';

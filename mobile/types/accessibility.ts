@@ -24,6 +24,7 @@ export interface AccessibilitySettings {
   volumeUpCaptureEnabled?: boolean;
   doubleVolumeUpOpenEnabled?: boolean;
   volumeDownRepeatEnabled?: boolean;
+  talkBackCompatibilityEnabled?: boolean;
   language: SupportedLanguage;
 }
 

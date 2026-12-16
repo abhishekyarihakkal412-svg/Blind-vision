@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { RADIUS, SPACING } from '@/constants';
+import { RADIUS, SPACING, VALID_SPEECH_RATES } from '@/constants';
 import { useAccessibility, useDocumentAssistant, useVoiceCommands } from '@/hooks';
 import { formatFileSize, safeGoBack } from '@/services';
 import {
@@ -41,7 +41,8 @@ function getMethodLabel(method: DocumentExtractionMethod): string {
  * playback with Pause/Resume/Repeat/Jump, headings & tables readout, summarization, and Q&A.
  */
 export function DocumentScreen() {
-  const { palette, scaleFont, triggerHaptic, announce } = useAccessibility();
+  const { palette, settings, updateSettings, scaleFont, triggerHaptic, announce } =
+    useAccessibility();
   const { registerScreenActions } = useVoiceCommands();
   const {
     selectedDocument,
@@ -577,16 +578,32 @@ export function DocumentScreen() {
             <AccessibleText variant="heading" style={styles.cardTitle}>
               Document Summary
             </AccessibleText>
-            <AccessibleText variant="body" style={styles.summaryText}>
-              {extractionResult.summary}
+            <AccessibleText variant="heading" accessibilityRole="header" style={styles.cardTitle}>
+              Page {currentPageIndex + 1} – Summary
             </AccessibleText>
 
-            {extractionResult.keyPoints.length > 0 ? (
+            {currentPage?.mainTopic ? (
+              <AccessibleText variant="caption" tone="accent" bold style={{ marginBottom: 4 }}>
+                Main Topic: {currentPage.mainTopic}
+              </AccessibleText>
+            ) : null}
+
+            <AccessibleText variant="body" style={styles.summaryText}>
+              {currentPage?.summary || extractionResult.summary}
+            </AccessibleText>
+
+            {(currentPage?.keyPoints && currentPage.keyPoints.length > 0
+              ? currentPage.keyPoints
+              : extractionResult.keyPoints
+            ).length > 0 ? (
               <View style={styles.keyPointsBox}>
                 <AccessibleText variant="label" tone="accent" bold>
-                  KEY POINTS
+                  IMPORTANT POINTS (PAGE {currentPageIndex + 1})
                 </AccessibleText>
-                {extractionResult.keyPoints.map((point, index) => (
+                {(currentPage?.keyPoints && currentPage.keyPoints.length > 0
+                  ? currentPage.keyPoints
+                  : extractionResult.keyPoints
+                ).map((point, index) => (
                   <AccessibleText
                     key={`${index}_${point.slice(0, 12)}`}
                     variant="body"
@@ -632,17 +649,85 @@ export function DocumentScreen() {
               />
             ) : (
               <AccessibleButton
-                label="Read Summary Aloud"
+                label="Read Page Summary"
                 variant="primary"
                 icon="volume-high-outline"
                 onPress={() =>
                   speakSection(
                     'summary',
-                    `${extractionResult.summary} ${extractionResult.uncertaintyNote}`
+                    `Page ${currentPageIndex + 1} summary. ${currentPage?.summary || extractionResult.summary}`
                   )
                 }
               />
             )}
+
+            <View style={{ gap: SPACING.xs, marginTop: SPACING.sm }}>
+              <AccessibleText variant="label" tone="accent" bold>
+                WHAT WOULD YOU LIKE ME TO READ?
+              </AccessibleText>
+              <View style={styles.navRow}>
+                <AccessibleButton
+                  label="Read Exact Content"
+                  variant="secondary"
+                  icon="document-text-outline"
+                  onPress={() =>
+                    speakSection(
+                      'full-text',
+                      `Page ${currentPageIndex + 1} exact original content. ${currentPage?.exactContent || currentPage?.text || extractionResult.extractedText}`
+                    )
+                  }
+                  style={styles.navHalf}
+                />
+                <AccessibleButton
+                  label="Read Both"
+                  variant="secondary"
+                  icon="layers-outline"
+                  onPress={() =>
+                    speakSection(
+                      'summary',
+                      `Page ${currentPageIndex + 1} summary: ${currentPage?.summary || extractionResult.summary}. Exact original content: ${currentPage?.exactContent || currentPage?.text || extractionResult.extractedText}`
+                    )
+                  }
+                  style={styles.navHalf}
+                />
+              </View>
+              <View style={styles.navRow}>
+                <AccessibleButton
+                  label="Important Points Only"
+                  variant="outline"
+                  icon="list-outline"
+                  onPress={() => {
+                    const pts =
+                      currentPage?.keyPoints && currentPage.keyPoints.length > 0
+                        ? currentPage.keyPoints
+                        : extractionResult.keyPoints;
+                    speakSection(
+                      'summary',
+                      pts.length > 0
+                        ? `Important points on page ${currentPageIndex + 1}: ${pts.join('. ')}`
+                        : `No separate key points detected on page ${currentPageIndex + 1}.`
+                    );
+                  }}
+                  style={styles.navHalf}
+                />
+                <AccessibleButton
+                  label={`Speed (${settings.speechRate}x)`}
+                  variant="outline"
+                  icon="speedometer-outline"
+                  onPress={() => {
+                    const idx = VALID_SPEECH_RATES.indexOf(settings.speechRate);
+                    const nextRate = VALID_SPEECH_RATES[(idx + 1) % VALID_SPEECH_RATES.length];
+                    void updateSettings({ speechRate: nextRate });
+                    announce(`Reading speed changed to ${nextRate}x.`, {
+                      speak: true,
+                      interrupt: true,
+                      rate: nextRate,
+                    });
+                  }}
+                  style={styles.navHalf}
+                />
+              </View>
+            </View>
           </View>
 
           {/* Structured Page & Paragraph Reader Card */}
@@ -658,7 +743,7 @@ export function DocumentScreen() {
           >
             <View style={styles.cardHeaderRow}>
               <AccessibleText variant="heading" accessibilityRole="header">
-                Page & Paragraph Reader
+                Exact Original Content (Page {currentPageIndex + 1})
               </AccessibleText>
               <AccessibleButton
                 label={showFullText ? 'Hide' : 'Show'}
@@ -686,7 +771,7 @@ export function DocumentScreen() {
                 ]}
               >
                 <AccessibleText variant="body" selectable>
-                  {currentPage?.text || extractionResult.extractedText}
+                  {currentPage?.exactContent || currentPage?.text || extractionResult.extractedText}
                 </AccessibleText>
               </View>
             ) : null}

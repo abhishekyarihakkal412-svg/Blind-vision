@@ -38,6 +38,13 @@ export function DashboardScreen() {
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
 
   useEffect(() => {
+    announce(
+      'VisionMate Home screen. Select a tool below, tap Repeat Screen Info, or use the voice button at the bottom.'
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     return registerScreenActions('dashboard', {
       describeScreen: () =>
         settings.language === 'kn'
@@ -220,6 +227,20 @@ export function DashboardScreen() {
         icon="options-outline"
         onPress={() => router.push('/accessibility-settings')}
         accessibilityHint="Customize font size, high contrast, speech rate, and language."
+        style={styles.settingsButton}
+      />
+
+      <AccessibleButton
+        label="Repeat Screen Info"
+        variant="outline"
+        icon="volume-high-outline"
+        onPress={() =>
+          announce(
+            'You are on the VisionMate Home screen. Available tools: Voice Assistant, AI Vision, Document Reader, Smart Navigation, Smart Memory, Work Assistant, Emergency SOS, and Conversation History. Say Return to home from any screen to come back here.',
+            { speak: true, interrupt: true, force: true }
+          )
+        }
+        accessibilityHint="Speaks an overview of all tools available on the Home screen."
         style={styles.settingsButton}
       />
 

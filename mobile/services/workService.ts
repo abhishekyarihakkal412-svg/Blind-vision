@@ -221,7 +221,12 @@ export async function generateResumeDraft(
   if (!input.fullName.trim()) {
     throw new Error('Please enter your full name to generate a resume.');
   }
-  if (!input.targetRole.trim()) {
+  const effectiveRole =
+    input.targetRole.trim() ||
+    (input.summary.trim() || input.education.trim() || input.skills.trim()
+      ? 'Candidate'
+      : '');
+  if (!effectiveRole) {
     throw new Error('Please enter your target job role.');
   }
 
@@ -235,12 +240,20 @@ export async function generateResumeDraft(
       },
       body: JSON.stringify({
         full_name: input.fullName.trim(),
-        target_role: input.targetRole.trim(),
+        target_role: effectiveRole,
         email: input.email.trim(),
         phone: input.phone.trim(),
         summary: input.summary.trim(),
         skills: input.skills.trim(),
-        experience: input.experience.trim(),
+        experience: [
+          input.experience.trim(),
+          input.projects?.trim() ? `Projects: ${input.projects.trim()}` : '',
+          input.certifications?.trim()
+            ? `Certifications & Achievements: ${input.certifications.trim()}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         education: input.education.trim(),
         language,
       }),
@@ -274,16 +287,20 @@ export async function generateResumeDraft(
 
   const sections: string[] = [
     input.fullName.trim().toUpperCase(),
-    input.targetRole.trim(),
+    effectiveRole,
     contactParts.length > 0 ? contactParts.join(' | ') : '',
     '',
-    'PROFESSIONAL SUMMARY',
+    'CAREER OBJECTIVE',
     input.summary.trim() ||
-      `Motivated ${input.targetRole.trim()} focused on delivering reliable, high-quality work.`,
+      `Motivated ${effectiveRole} focused on delivering reliable, high-quality work.`,
   ];
 
   if (skillsList.length > 0) {
-    sections.push('', 'CORE SKILLS', skillsList.map((s) => `• ${s}`).join('\n'));
+    sections.push('', 'TECHNICAL SKILLS', skillsList.map((s) => `• ${s}`).join('\n'));
+  }
+
+  if (input.projects?.trim()) {
+    sections.push('', 'PROJECTS', input.projects.trim());
   }
 
   if (input.experience.trim()) {
@@ -292,6 +309,10 @@ export async function generateResumeDraft(
 
   if (input.education.trim()) {
     sections.push('', 'EDUCATION', input.education.trim());
+  }
+
+  if (input.certifications?.trim()) {
+    sections.push('', 'CERTIFICATIONS & ACHIEVEMENTS', input.certifications.trim());
   }
 
   return {

@@ -19,6 +19,7 @@ export const DEFAULT_ACCESSIBILITY_SETTINGS: AccessibilitySettings = {
   volumeUpCaptureEnabled: true,
   doubleVolumeUpOpenEnabled: false,
   volumeDownRepeatEnabled: true,
+  talkBackCompatibilityEnabled: true,
   language: 'en',
 };
 

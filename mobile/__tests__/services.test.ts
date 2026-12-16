@@ -143,6 +143,25 @@ describe('VisionMate core services', () => {
       expect(result.description).toBe('A white ceramic mug on a wooden desk.');
       expect(result.detectedText).toBe('VISIONMATE');
       expect(result.confidence).toBe('high');
+
+      // HTTP 401 & 422 discrimination
+      globalThis.fetch = jest.fn(async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: 'Unauthorized' }),
+      })) as unknown as typeof fetch;
+      await expect(
+        analyzeVisionImage({ uri: 'file:///photo.jpg', source: 'camera' }, 'general', 'en')
+      ).rejects.toThrow(/HTTP 401/i);
+
+      globalThis.fetch = jest.fn(async () => ({
+        ok: false,
+        status: 422,
+        json: async () => ({ detail: 'Validation error' }),
+      })) as unknown as typeof fetch;
+      await expect(
+        analyzeVisionImage({ uri: 'file:///photo.jpg', source: 'camera' }, 'general', 'en')
+      ).rejects.toThrow(/HTTP 422/i);
     } finally {
       globalThis.fetch = originalFetch;
       if (Constants.expoConfig) {

@@ -402,7 +402,7 @@ export function useDocumentAssistant() {
         const totalPages = result.pageCount ?? result.pages?.length ?? 1;
         speakSection(
           'summary',
-          `Loaded ${doc.name}, ${totalPages} ${totalPages === 1 ? 'page' : 'pages'}. ${result.summary} ${result.uncertaintyNote}`
+          `I have processed your document ${doc.name}. Your document contains ${totalPages} ${totalPages === 1 ? 'page' : 'pages'}. What would you like me to read? You can choose: Read Page Summary, Read Exact Original Content, Read Both, Read Important Points Only, Select a Specific Page, or Read the Entire Document.`
         );
       } catch (err) {
         triggerHaptic('error');

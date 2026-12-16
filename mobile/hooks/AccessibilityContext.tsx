@@ -32,12 +32,14 @@ interface AnnounceOptions {
   speak?: boolean;
   interrupt?: boolean;
   rate?: SpeechRateOption;
+  force?: boolean;
 }
 
 interface AccessibilityContextValue {
   settings: AccessibilitySettings;
   palette: ThemePalette;
   isLoaded: boolean;
+  isScreenReaderActive: boolean;
   updateSettings: (patch: Partial<AccessibilitySettings>) => Promise<void>;
   syncFromRemote: (accessToken?: string | null) => Promise<boolean>;
   resetSettings: () => Promise<void>;
@@ -83,6 +85,8 @@ export function AccessibilityProvider({
   const settingsRef = useRef<AccessibilitySettings>(DEFAULT_ACCESSIBILITY_SETTINGS);
   settingsRef.current = settings;
   const [isLoaded, setIsLoaded] = useState(false);
+  const [isScreenReaderActive, setIsScreenReaderActive] = useState(false);
+  const lastAnnouncementRef = useRef<{ message: string; at: number }>({ message: '', at: 0 });
 
   const normalizeSpeechRate = (rate: unknown): SpeechRateOption =>
     VALID_SPEECH_RATES.includes(rate as SpeechRateOption)
@@ -121,8 +125,22 @@ export function AccessibilityProvider({
     }
 
     hydrate();
+    let srSub: { remove?: () => void } | undefined;
+    if (typeof AccessibilityInfo.isScreenReaderEnabled === 'function') {
+      AccessibilityInfo.isScreenReaderEnabled()
+        .then((enabled) => {
+          if (mounted) setIsScreenReaderActive(Boolean(enabled));
+        })
+        .catch(() => {});
+    }
+    if (typeof AccessibilityInfo.addEventListener === 'function') {
+      srSub = AccessibilityInfo.addEventListener('screenReaderChanged', (enabled) => {
+        if (mounted) setIsScreenReaderActive(Boolean(enabled));
+      });
+    }
     return () => {
       mounted = false;
+      srSub?.remove?.();
     };
   }, []);
 
@@ -195,8 +213,22 @@ export function AccessibilityProvider({
       const trimmed = message.trim();
       if (!trimmed) return;
 
+      const now = Date.now();
+      if (
+        !options.force &&
+        lastAnnouncementRef.current.message === trimmed &&
+        now - lastAnnouncementRef.current.at < 1200
+      ) {
+        return;
+      }
+      lastAnnouncementRef.current = { message: trimmed, at: now };
+
       const current = settingsRef.current;
-      const shouldSpeak = options.speak ?? current.voiceFeedbackEnabled;
+      const talkBackDefer =
+        isScreenReaderActive &&
+        (current.talkBackCompatibilityEnabled ?? true) &&
+        options.speak !== true;
+      const shouldSpeak = !talkBackDefer && (options.speak ?? current.voiceFeedbackEnabled);
       if (shouldSpeak) {
         speakText(trimmed, {
           language: current.language,
@@ -208,7 +240,7 @@ export function AccessibilityProvider({
         AccessibilityInfo.announceForAccessibility(trimmed);
       }
     },
-    []
+    [isScreenReaderActive]
   );
 
   const stopSpeaking = useCallback(() => {
@@ -240,6 +272,7 @@ export function AccessibilityProvider({
       settings,
       palette,
       isLoaded,
+      isScreenReaderActive,
       updateSettings,
       syncFromRemote,
       resetSettings,
@@ -252,6 +285,7 @@ export function AccessibilityProvider({
       settings,
       palette,
       isLoaded,
+      isScreenReaderActive,
       updateSettings,
       syncFromRemote,
       resetSettings,

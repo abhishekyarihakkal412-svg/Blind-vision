@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useCameraPermissions } from 'expo-camera';
+import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import {
   FONT_SCALE_OPTIONS,
@@ -12,6 +14,7 @@ import {
 } from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands } from '@/hooks';
 import {
+  checkMicrophonePermission,
   isDoublePressOpenShortcutSupported,
   isVolumeShortcutNativeAvailable,
   safeGoBack,
@@ -42,6 +45,7 @@ export function AccessibilitySettingsScreen() {
   const {
     palette,
     settings,
+    isScreenReaderActive,
     updateSettings,
     resetSettings,
     announce,
@@ -52,6 +56,20 @@ export function AccessibilitySettingsScreen() {
   const { resetOnboarding } = useAuth();
   const { registerScreenActions } = useVoiceCommands();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [cameraPermission] = useCameraPermissions();
+  const [micGranted, setMicGranted] = useState<boolean | null>(null);
+  const [locationGranted, setLocationGranted] = useState<boolean | null>(null);
+
+  const refreshPermissions = useCallback(async () => {
+    const mic = await checkMicrophonePermission().catch(() => null);
+    setMicGranted(mic === null ? null : mic === 'granted');
+    const loc = await Location.getForegroundPermissionsAsync().catch(() => null);
+    setLocationGranted(loc ? loc.granted : null);
+  }, []);
+
+  useEffect(() => {
+    void refreshPermissions();
+  }, [refreshPermissions]);
 
   useEffect(() => {
     return registerScreenActions('accessibility-settings', {
@@ -342,6 +360,22 @@ export function AccessibilitySettingsScreen() {
       />
 
       <AccessibleSwitchRow
+        title="TalkBack Compatibility Mode"
+        description={`Coordinates VisionMate speech with Android TalkBack (${isScreenReaderActive ? 'TalkBack Active' : 'TalkBack Not Detected'}) to prevent overlapping audio.`}
+        icon="accessibility-outline"
+        value={settings.talkBackCompatibilityEnabled ?? true}
+        onValueChange={(value) => {
+          updateSettings({ talkBackCompatibilityEnabled: value });
+          announce(
+            value
+              ? 'TalkBack compatibility enabled. Short status messages will defer to TalkBack.'
+              : 'TalkBack compatibility disabled.',
+            { speak: true, interrupt: true }
+          );
+        }}
+      />
+
+      <AccessibleSwitchRow
         title='Wake Word ("Hey VisionMate")'
         description='In hands-free continuous mode, waits for "Hey VisionMate" before running a command so background voices are ignored.'
         icon="ear-outline"
@@ -409,6 +443,46 @@ export function AccessibilitySettingsScreen() {
         showOpenSosLink
         onOpenSosScreen={() => router.push('/emergency-sos')}
       />
+
+      {/* Permission Status & Privacy Information */}
+      <AccessibleText variant="label" style={styles.sectionTitle}>
+        Permission Status &amp; Privacy
+      </AccessibleText>
+      <View
+        accessible
+        accessibilityLabel={`Permissions: Camera is ${cameraPermission?.granted ? 'granted' : 'not granted'}. Microphone is ${micGranted ? 'granted' : 'not granted'}. Location is ${locationGranted ? 'granted' : 'not granted'}.`}
+        style={[
+          styles.previewCard,
+          {
+            backgroundColor: palette.surface,
+            borderColor: palette.border,
+            borderWidth: palette.highContrast ? 2 : 1,
+          },
+        ]}
+      >
+        <AccessibleText variant="subheading" bold>
+          Device Permissions (Requested On Demand)
+        </AccessibleText>
+        <AccessibleText variant="body" tone="secondary" style={styles.previewHeading}>
+          Camera: {cameraPermission?.granted ? 'Granted' : 'Not yet granted'} • Microphone:{' '}
+          {micGranted ? 'Granted' : 'Not yet granted'} • Location:{' '}
+          {locationGranted ? 'Granted' : 'Not yet granted'}
+        </AccessibleText>
+        <AccessibleText variant="caption" tone="muted">
+          Privacy: API keys and database credentials remain on the backend server. VisionMate asks for permissions only when you use Camera, Voice, or Navigation.
+        </AccessibleText>
+        <AccessibleButton
+          label="Open Device Permission Settings"
+          variant="outline"
+          icon="settings-outline"
+          onPress={() => {
+            announce('Opening device settings.');
+            void Linking.openSettings();
+          }}
+          accessibilityHint="Opens Android or system app settings to review Camera, Microphone, and Location permissions."
+          style={{ marginTop: SPACING.sm }}
+        />
+      </View>
 
       <View style={styles.footerActions}>
         <AccessibleButton

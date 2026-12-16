@@ -34,9 +34,9 @@ const ONBOARDING_STEPS: OnboardingStep[] = [
       hi: 'वॉइस-आधारित डिजिटल स्वतंत्रता',
     },
     description: {
-      en: 'Control VisionMate naturally with speech and hear clear spoken feedback in English, Kannada, or Hindi.',
-      kn: 'ಇಂಗ್ಲಿಷ್, ಕನ್ನಡ ಅಥವಾ ಹಿಂದಿಯಲ್ಲಿ ಧ್ವನಿಯ ಮೂಲಕ VisionMate ಅನ್ನು ನಿಯಂತ್ರಿಸಿ ಮತ್ತು ಸ್ಪಷ್ಟ ಧ್ವನಿ ಉತ್ತರಗಳನ್ನು ಕೇಳಿ.',
-      hi: 'अंग्रेज़ी, कन्नड़ या हिंदी में बोलकर VisionMate को नियंत्रित करें और स्पष्ट वॉइस उत्तर सुनें।',
+      en: 'Say "Hey VisionMate" or tap the microphone to control VisionMate hands-free. Inside AI Vision, press Volume Up to capture a photo and Volume Down to repeat the last description.',
+      kn: 'ಹ್ಯಾಂಡ್ಸ್-ಫ್ರೀ ನಿಯಂತ್ರಣಕ್ಕಾಗಿ "ಹೇ ವಿಷನ್‌ಮೇಟ್" ಎಂದು ಹೇಳಿ. AI Vision ಒಳಗೆ ಫೋಟೋ ತೆಗೆಯಲು Volume Up ಮತ್ತು ವಿವರಣೆಯನ್ನು ಪುನರಾವರ್ತಿಸಲು Volume Down ಒತ್ತಿರಿ.',
+      hi: 'हैंड्स-फ़्री नियंत्रण के लिए "हे विज़नमेट" बोलें। AI Vision में फ़ोटो लेने के लिए Volume Up और विवरण दोहराने के लिए Volume Down दबाएं।',
     },
     icon: 'mic-circle-outline',
     highlight: {

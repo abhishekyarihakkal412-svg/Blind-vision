@@ -24,6 +24,13 @@ interface BackendPageItem {
   page_number?: number;
   pageNumber?: number;
   text?: string;
+  exact_content?: string;
+  exactContent?: string;
+  summary?: string;
+  main_topic?: string;
+  mainTopic?: string;
+  key_points?: string[];
+  keyPoints?: string[];
   headings?: string[];
   paragraphs?: string[];
   tables?: string[];
@@ -200,16 +207,20 @@ function normalizeBackendPages(
 ): DocumentPage[] {
   if (Array.isArray(readJson.pages) && readJson.pages.length > 0) {
     return readJson.pages.map((p, idx) => {
-      const text = (p.text ?? '').trim();
+      const exact = (p.exactContent ?? p.exact_content ?? p.text ?? '').trim();
       return {
         pageNumber: p.pageNumber ?? p.page_number ?? idx + 1,
-        text,
-        headings: p.headings ?? extractHeadingsLocal(text),
+        text: exact,
+        exactContent: exact,
+        summary: p.summary?.trim() || undefined,
+        mainTopic: p.mainTopic ?? p.main_topic ?? undefined,
+        keyPoints: p.keyPoints ?? p.key_points ?? [],
+        headings: p.headings ?? extractHeadingsLocal(exact),
         paragraphs:
           p.paragraphs && p.paragraphs.length > 0
             ? p.paragraphs
-            : splitParagraphsLocal(text),
-        tables: p.tables ?? extractTablesLocal(text),
+            : splitParagraphsLocal(exact),
+        tables: p.tables ?? extractTablesLocal(exact),
       };
     });
   }

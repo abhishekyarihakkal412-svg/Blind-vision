@@ -3,7 +3,7 @@ import { BackHandler, Platform } from 'react-native';
 import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { safeGoBack, safeCheckCanGoBack, syncNavigationPathname } from '@/services';
+import { getApiBaseUrl, safeGoBack, safeCheckCanGoBack, syncNavigationPathname } from '@/services';
 import {
   AccessibilityProvider,
   AuthProvider,
@@ -21,6 +21,12 @@ if (Platform.OS !== 'web') {
 function RootNavigator() {
   const { palette, settings } = useAccessibility();
   const pathname = usePathname();
+
+  useEffect(() => {
+    if (__DEV__) {
+      console.log('[VisionMate] Startup API Base URL:', getApiBaseUrl() ?? 'NOT_CONFIGURED');
+    }
+  }, []);
 
   useEffect(() => {
     syncNavigationPathname(pathname);

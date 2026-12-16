@@ -98,7 +98,7 @@
       "./plugins/withVolumeShortcuts"
     ],
     "extra": {
-      "apiUrl": "http://10.221.224.16:8000",
+      "apiUrl": "https://visionmate-backend-6qdi.onrender.com",
       "router": {
         "asyncRoutes": {
           "web": true

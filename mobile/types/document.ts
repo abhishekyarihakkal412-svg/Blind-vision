@@ -12,6 +12,10 @@ export type DocumentExtractionMethod =
 export interface DocumentPage {
   pageNumber: number;
   text: string;
+  exactContent?: string;
+  summary?: string;
+  mainTopic?: string;
+  keyPoints?: string[];
   headings: string[];
   paragraphs: string[];
   tables: string[];

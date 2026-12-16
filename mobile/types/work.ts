@@ -38,6 +38,8 @@ export interface ResumeInput {
   skills: string;
   experience: string;
   education: string;
+  projects?: string;
+  certifications?: string;
 }
 
 export interface ResumeDraft {

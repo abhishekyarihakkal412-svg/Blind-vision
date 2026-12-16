@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Speech from 'expo-speech';
 import { SUPPORTED_LANGUAGES } from '@/constants';
 import { SpeechRateOption, SupportedLanguage } from '@/types';
@@ -16,6 +16,23 @@ type SpeechPlaybackListener = (isSpeaking: boolean) => void;
 const playbackListeners = new Set<SpeechPlaybackListener>();
 let activeSpeechToken = 0;
 let currentlySpeaking = false;
+let lastSpokenText = '';
+let appStateSubscriptionRegistered = false;
+
+function ensureAppStateInterruptionGuard(): void {
+  if (appStateSubscriptionRegistered || Platform.OS === 'web') return;
+  if (typeof AppState?.addEventListener !== 'function') return;
+  appStateSubscriptionRegistered = true;
+  AppState.addEventListener('change', (nextState) => {
+    if ((nextState === 'background' || nextState === 'inactive') && currentlySpeaking) {
+      void stopSpeech();
+    }
+  });
+}
+
+export function getLastSpokenText(): string {
+  return lastSpokenText;
+}
 
 function notifyPlayback(next: boolean): void {
   if (currentlySpeaking === next) return;
@@ -44,8 +61,10 @@ export async function speakText(
   text: string,
   options: SpeakOptions = {}
 ): Promise<void> {
-  const trimmed = text.trim();
+    const trimmed = text.trim();
   if (!trimmed) return;
+  ensureAppStateInterruptionGuard();
+  lastSpokenText = trimmed;
 
   const {
     language = 'en',

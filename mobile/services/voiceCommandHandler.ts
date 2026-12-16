@@ -27,6 +27,7 @@ import {
   searchCallableContacts,
 } from './contactsService';
 import { localizedText, parseWakeWordUtterance, processVoiceCommand } from './voiceCommandProcessor';
+import { getLastSpokenText } from './speech';
 import type { BackendCommandResponse } from './assistantService';
 
 export const ALLOWED_VOICE_ROUTES: readonly VoiceRouteTarget[] = [
@@ -405,17 +406,17 @@ export class ScreenActionRegistry {
       case 'setWorkField':
         return h.setWorkField
           ? h.setWorkField(
-              typeof params?.field === 'string' ? params.field : 'purpose',
-              typeof params?.value === 'string' ? params.value : ''
-            )
+            typeof params?.field === 'string' ? params.field : 'purpose',
+            typeof params?.value === 'string' ? params.value : ''
+          )
           : { success: false, spokenMessage: 'Form field dictation unavailable.', errorCode: 'action_failed' };
       case 'readWorkDraft':
         return h.readWorkDraft
           ? h.readWorkDraft(
-              params?.draftType === 'resume' || params?.draftType === 'email'
-                ? params.draftType
-                : undefined
-            )
+            params?.draftType === 'resume' || params?.draftType === 'email'
+              ? params.draftType
+              : undefined
+          )
           : { success: false, spokenMessage: 'Draft reader unavailable.', errorCode: 'action_failed' };
       case 'navFindPlace':
         return h.navFindPlace
@@ -950,17 +951,17 @@ function mapRemoteToValidatedCommand(
       const title = typeof params.title === 'string' ? params.title.trim() : '';
       return title
         ? {
-            intent: 'create_task',
-            responseText: remote.response_text,
-            action: { type: 'create_task', title },
-            suggestedRoute: '/work-assistant',
-          }
+          intent: 'create_task',
+          responseText: remote.response_text,
+          action: { type: 'create_task', title },
+          suggestedRoute: '/work-assistant',
+        }
         : {
-            intent: 'work_create_task',
-            responseText: remote.response_text,
-            action: { type: 'navigate', route: '/work-assistant' },
-            suggestedRoute: '/work-assistant',
-          };
+          intent: 'work_create_task',
+          responseText: remote.response_text,
+          action: { type: 'navigate', route: '/work-assistant' },
+          suggestedRoute: '/work-assistant',
+        };
     }
     case 'set_theme_mode': {
       const mode: ThemeMode = params.themeMode === 'light' ? 'light' : 'dark';
@@ -1010,10 +1011,10 @@ function mapRemoteToValidatedCommand(
         typeof params.contactQuery === 'string' ? params.contactQuery.trim() : '';
       return contactQuery
         ? {
-            intent,
-            responseText: remote.response_text,
-            action: { type: 'call_contact', query: contactQuery },
-          }
+          intent,
+          responseText: remote.response_text,
+          action: { type: 'call_contact', query: contactQuery },
+        }
         : null;
     }
     case 'redial_last':
@@ -1118,8 +1119,8 @@ export async function handleVoiceCommand(
       : rawTrimmed;
   const hasAnyPendingConfirmation = Boolean(
     pendingConfirmation ||
-      (currentScreen === 'navigation' &&
-        registry.getHandlers('navigation')?.navHasPendingStart?.())
+    (currentScreen === 'navigation' &&
+      registry.getHandlers('navigation')?.navHasPendingStart?.())
   );
 
   let command = processVoiceCommand(
@@ -1319,16 +1320,30 @@ export async function handleVoiceCommand(
         executed: true,
       };
 
-    case 'repeat_last':
+    case 'repeat_last': {
+      const lastHistoryAssistant = [...(input.history ?? [])]
+        .reverse()
+        .find((turn) => turn.role === 'assistant' && turn.text.trim())
+        ?.text.trim();
+      const repeatText =
+        context.lastAssistantResponse?.trim() ||
+        lastHistoryAssistant ||
+        getLastSpokenText().trim() ||
+        command.responseText;
       return {
         intent: 'follow_up_repeat',
-        spokenText: command.responseText,
+        spokenText: repeatText,
         responseLanguage,
         conversationId: activeConversationId,
         pendingConfirmation: null,
         shouldSpeak: true,
-        executed: true,
+        executed: Boolean(
+          context.lastAssistantResponse?.trim() ||
+          lastHistoryAssistant ||
+          getLastSpokenText().trim()
+        ),
       };
+    }
 
     case 'explain_current_screen': {
       const description = registry.getScreenDescription(
@@ -1781,17 +1796,17 @@ export async function handleVoiceCommand(
         conversationId: activeConversationId,
         pendingConfirmation: outcome.success
           ? {
-              intent: 'nav_select_option',
-              promptMessage: outcome.spokenMessage,
-              cancelMessage: localizedText(
-                responseLanguage,
-                'Navigation start cancelled.',
-                'ನ್ಯಾವಿಗೇಷನ್ ಪ್ರಾರಂಭ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
-                'नेविगेशन शुरू करना रद्द कर दिया गया है।'
-              ),
-              confirm: () =>
-                registry.invokeRegisteredAction('navigation', 'navConfirmStart'),
-            }
+            intent: 'nav_select_option',
+            promptMessage: outcome.spokenMessage,
+            cancelMessage: localizedText(
+              responseLanguage,
+              'Navigation start cancelled.',
+              'ನ್ಯಾವಿಗೇಷನ್ ಪ್ರಾರಂಭ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.',
+              'नेविगेशन शुरू करना रद्द कर दिया गया है।'
+            ),
+            confirm: () =>
+              registry.invokeRegisteredAction('navigation', 'navConfirmStart'),
+          }
           : null,
         shouldSpeak: !outcome.alreadySpoken,
         executed: outcome.success,

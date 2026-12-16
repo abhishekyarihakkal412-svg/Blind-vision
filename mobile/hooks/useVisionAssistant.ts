@@ -53,8 +53,12 @@ export function useVisionAssistant() {
   }, []);
 
   const readResultAloud = useCallback(
-    (result: VisionAnalysisResult) => {
-      const textParts = [result.description];
+    (result: VisionAnalysisResult, announceComplete = false) => {
+      const textParts: string[] = [];
+      if (announceComplete) {
+        textParts.push('Analysis complete.');
+      }
+      textParts.push(result.description);
       if (result.detectedText) {
         textParts.push(`Detected text: ${result.detectedText}`);
       }
@@ -110,7 +114,7 @@ export function useVisionAssistant() {
           language: result.language,
         }).catch(() => { });
         if (!silentSpeak) {
-          readResultAloud(result);
+          readResultAloud(result, true);
         }
         return result;
       } catch (err) {
@@ -225,7 +229,7 @@ export function useVisionAssistant() {
 
       try {
         const photo = await cameraRef.current.takePictureAsync({
-          quality: 0.75,
+          quality: 0.55,
           base64: true,
         });
 

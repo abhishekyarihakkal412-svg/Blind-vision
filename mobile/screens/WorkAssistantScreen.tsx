@@ -4,7 +4,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { MIN_TOUCH_TARGET, RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useAuth, useVoiceCommands, useWorkAssistant } from '@/hooks';
-import { safeGoBack } from '@/services';
+import {
+  ActiveVoiceSession,
+  VOICE_RESUME_QUESTIONS,
+  VoiceResumeFieldKey,
+  buildVoiceResumeSummaryForSpeech,
+  extractResumeFieldFromSpeech,
+  requestMicrophonePermission,
+  safeGoBack,
+  startSpeechRecognitionSession,
+} from '@/services';
 import {
   AccessibleButton,
   AccessibleInput,
@@ -58,6 +67,7 @@ export function WorkAssistantScreen() {
     stopAudio,
     requestOpenEmailApp,
     requestShareResume,
+    requestExportPdfResume,
     confirmPendingAction,
     cancelPendingAction,
   } = useWorkAssistant();
@@ -92,8 +102,19 @@ export function WorkAssistantScreen() {
   const [phone, setPhone] = useState('');
   const [summary, setSummary] = useState('');
   const [skills, setSkills] = useState('');
+  const [projects, setProjects] = useState('');
   const [experience, setExperience] = useState('');
   const [education, setEducation] = useState('');
+  const [certifications, setCertifications] = useState('');
+
+  // Voice-based conversational resume creation state
+  const [voiceResumeActive, setVoiceResumeActive] = useState(false);
+  const [voiceQuestionIndex, setVoiceQuestionIndex] = useState(0);
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceStatusNote, setVoiceStatusNote] = useState('');
+  const [showGenerateResumeConfirm, setShowGenerateResumeConfirm] = useState(false);
+  const voiceSessionRef = useRef<ActiveVoiceSession | null>(null);
 
   const workRef = useRef({
     tasks,
@@ -368,6 +389,175 @@ export function WorkAssistantScreen() {
   };
 
   const completedCount = tasks.filter((t) => t.completed).length;
+
+  const applyVoiceField = (field: VoiceResumeFieldKey, value: string) => {
+    switch (field) {
+      case 'fullName':
+        setFullName(value);
+        break;
+      case 'email':
+        setResumeEmail(value);
+        break;
+      case 'phone':
+        setPhone(value);
+        break;
+      case 'education':
+        setEducation(value);
+        break;
+      case 'skills':
+        setSkills(value);
+        break;
+      case 'projects':
+        setProjects(value);
+        break;
+      case 'experience':
+        setExperience(value);
+        break;
+      case 'summary':
+        setSummary(value);
+        break;
+      case 'certifications':
+        setCertifications(value);
+        break;
+    }
+  };
+
+  const stopVoiceResumeCapture = () => {
+    voiceSessionRef.current?.stop();
+    voiceSessionRef.current = null;
+    setIsVoiceListening(false);
+  };
+
+  const handleStartVoiceResume = async () => {
+    const perm = await requestMicrophonePermission();
+    if (perm.status !== 'granted') {
+      const msg =
+        perm.errorMessage ||
+        'Microphone permission is required for voice resume creation. Please allow microphone access in device settings.';
+      setVoiceStatusNote(msg);
+      announce(msg, { speak: true, interrupt: true });
+      return;
+    }
+    setVoiceResumeActive(true);
+    setVoiceQuestionIndex(0);
+    setVoiceTranscript('');
+    const firstQ = VOICE_RESUME_QUESTIONS[0];
+    const intro = `Please tell me your resume details one by one. ${firstQ.prompt}`;
+    setVoiceStatusNote(intro);
+    announce(intro, { speak: true, interrupt: true });
+  };
+
+  const handleStartSpeakingAnswer = async () => {
+    stopAudio();
+    const perm = await requestMicrophonePermission();
+    if (perm.status !== 'granted') {
+      const msg =
+        perm.errorMessage ||
+        'Microphone permission was denied. Please enable microphone access.';
+      setVoiceStatusNote(msg);
+      announce(msg, { speak: true, interrupt: true });
+      return;
+    }
+    stopVoiceResumeCapture();
+    setVoiceTranscript('');
+    setIsVoiceListening(true);
+    const activeQ = VOICE_RESUME_QUESTIONS[voiceQuestionIndex];
+    voiceSessionRef.current = startSpeechRecognitionSession('en', {
+      onPartialResult: (partial: string) => setVoiceTranscript(partial),
+      onFinalResult: (finalText: string) => {
+        setIsVoiceListening(false);
+        voiceSessionRef.current = null;
+        setVoiceTranscript(finalText);
+        const extracted = extractResumeFieldFromSpeech(finalText, activeQ?.key);
+        if (!extracted.matched || !extracted.field) {
+          setVoiceStatusNote(extracted.confirmationText);
+          announce(extracted.confirmationText, { speak: true, interrupt: true });
+          return;
+        }
+        if (!extracted.skipped && extracted.value !== undefined) {
+          applyVoiceField(extracted.field, extracted.value);
+        }
+        const nextIdx = voiceQuestionIndex + 1;
+        if (nextIdx < VOICE_RESUME_QUESTIONS.length) {
+          setVoiceQuestionIndex(nextIdx);
+          const nextPrompt = `${extracted.confirmationText} Next question: ${VOICE_RESUME_QUESTIONS[nextIdx].prompt}`;
+          setVoiceStatusNote(nextPrompt);
+          announce(nextPrompt, { speak: true, interrupt: true });
+        } else {
+          const summarySpeech = `${extracted.confirmationText} ${buildVoiceResumeSummaryForSpeech({
+            fullName,
+            targetRole,
+            email: resumeEmail,
+            phone,
+            summary,
+            skills,
+            projects,
+            experience,
+            education,
+            certifications,
+            ...(extracted.field === 'certifications' && extracted.value
+              ? { certifications: extracted.value }
+              : {}),
+          })}`;
+          setVoiceStatusNote(summarySpeech);
+          announce(summarySpeech, { speak: true, interrupt: true });
+        }
+      },
+      onError: (errMsg: string) => {
+        setIsVoiceListening(false);
+        voiceSessionRef.current = null;
+        const msg = errMsg || 'Speech recognition failed. Please tap Start Speaking and try again.';
+        setVoiceStatusNote(msg);
+        announce(msg, { speak: true, interrupt: true });
+      },
+      onEnd: () => {
+        setIsVoiceListening(false);
+      },
+    });
+  };
+
+  const handleRepeatVoiceQuestion = () => {
+    const activeQ = VOICE_RESUME_QUESTIONS[voiceQuestionIndex];
+    if (!activeQ) return;
+    setVoiceStatusNote(activeQ.prompt);
+    announce(activeQ.prompt, { speak: true, interrupt: true, force: true });
+  };
+
+  const handleSkipVoiceQuestion = () => {
+    stopVoiceResumeCapture();
+    const nextIdx = voiceQuestionIndex + 1;
+    if (nextIdx < VOICE_RESUME_QUESTIONS.length) {
+      setVoiceQuestionIndex(nextIdx);
+      const msg = `Skipped. ${VOICE_RESUME_QUESTIONS[nextIdx].prompt}`;
+      setVoiceStatusNote(msg);
+      announce(msg, { speak: true, interrupt: true });
+    } else {
+      const reviewMsg = buildVoiceResumeSummaryForSpeech({
+        fullName,
+        targetRole,
+        email: resumeEmail,
+        phone,
+        summary,
+        skills,
+        projects,
+        experience,
+        education,
+        certifications,
+      });
+      setVoiceStatusNote(reviewMsg);
+      announce(reviewMsg, { speak: true, interrupt: true });
+    }
+  };
+
+  const handleEditPreviousAnswer = () => {
+    stopVoiceResumeCapture();
+    const targetIdx = Math.max(0, voiceQuestionIndex - 1);
+    setVoiceQuestionIndex(targetIdx);
+    const q = VOICE_RESUME_QUESTIONS[targetIdx];
+    const msg = `Editing ${q.label}. ${q.prompt} Tap Start Speaking to give your new answer.`;
+    setVoiceStatusNote(msg);
+    announce(msg, { speak: true, interrupt: true });
+  };
 
   return (
     <AccessibleScreen title="Work Assistant" keyboardAware>
@@ -845,6 +1035,114 @@ export function WorkAssistantScreen() {
               Build Resume From Your Details
             </AccessibleText>
 
+            <AccessibleButton
+              label="Create My Resume by Voice"
+              variant="secondary"
+              icon="mic-outline"
+              onPress={handleStartVoiceResume}
+              accessibilityLabel="Create My Resume by Voice"
+              accessibilityHint="Starts a guided question-by-question voice interview to fill your resume without typing."
+              style={{ marginBottom: SPACING.md }}
+            />
+
+            {voiceResumeActive ? (
+              <View
+                accessibilityLiveRegion="polite"
+                style={[
+                  styles.draftBox,
+                  {
+                    backgroundColor: palette.surfaceElevated,
+                    borderColor: palette.primary,
+                    borderWidth: 1.5,
+                    marginBottom: SPACING.md,
+                  },
+                ]}
+              >
+                <AccessibleText variant="caption" tone="accent" bold>
+                  VOICE RESUME STUDIO • QUESTION {voiceQuestionIndex + 1} OF {VOICE_RESUME_QUESTIONS.length}
+                </AccessibleText>
+                <AccessibleText variant="subheading" bold style={{ marginTop: 4 }}>
+                  {VOICE_RESUME_QUESTIONS[voiceQuestionIndex]?.prompt}
+                </AccessibleText>
+                {voiceTranscript ? (
+                  <AccessibleText variant="caption" tone="secondary" style={{ marginTop: 4 }}>
+                    Heard: {voiceTranscript}
+                  </AccessibleText>
+                ) : null}
+                {voiceStatusNote ? (
+                  <AccessibleText variant="caption" tone="muted" style={{ marginTop: 4 }}>
+                    {voiceStatusNote}
+                  </AccessibleText>
+                ) : null}
+
+                <View style={{ gap: SPACING.xs, marginTop: SPACING.sm }}>
+                  <AccessibleButton
+                    label={isVoiceListening ? 'Listening... Tap to Stop' : 'Start Speaking'}
+                    variant={isVoiceListening ? 'danger' : 'primary'}
+                    icon={isVoiceListening ? 'stop-circle-outline' : 'mic-outline'}
+                    onPress={() => {
+                      if (isVoiceListening) {
+                        stopVoiceResumeCapture();
+                      } else {
+                        void handleStartSpeakingAnswer();
+                      }
+                    }}
+                    accessibilityLabel={isVoiceListening ? 'Stop Listening' : 'Start Speaking'}
+                  />
+                  <AccessibleButton
+                    label="Stop Speaking"
+                    variant="outline"
+                    icon="volume-mute-outline"
+                    onPress={stopAudio}
+                    accessibilityLabel="Stop Speaking"
+                  />
+                  <AccessibleButton
+                    label="Repeat Question"
+                    variant="secondary"
+                    icon="refresh-outline"
+                    onPress={handleRepeatVoiceQuestion}
+                    accessibilityLabel="Repeat Question"
+                  />
+                  <AccessibleButton
+                    label="Edit Answer"
+                    variant="secondary"
+                    icon="create-outline"
+                    onPress={handleEditPreviousAnswer}
+                    accessibilityLabel="Edit Answer"
+                  />
+                  <AccessibleButton
+                    label="Skip"
+                    variant="ghost"
+                    icon="play-skip-forward-outline"
+                    onPress={handleSkipVoiceQuestion}
+                    accessibilityLabel="Skip current question"
+                  />
+                  <AccessibleButton
+                    label="Read Extracted Details Aloud"
+                    variant="outline"
+                    icon="volume-high-outline"
+                    onPress={() =>
+                      readAloud(
+                        buildVoiceResumeSummaryForSpeech({
+                          fullName,
+                          targetRole,
+                          email: resumeEmail,
+                          phone,
+                          summary,
+                          skills,
+                          projects,
+                          experience,
+                          education,
+                          certifications,
+                        })
+                      )
+                    }
+                    accessibilityLabel="Read Extracted Details Aloud"
+                  />
+                </View>
+              </View>
+            ) : null}
+
             <AccessibleInput
               label="Full Name"
               value={fullName}
@@ -893,6 +1191,14 @@ export function WorkAssistantScreen() {
               placeholder="e.g. Screen Reader Testing, Python, Communication"
             />
             <AccessibleInput
+              label="Projects"
+              value={projects}
+              onChangeText={setProjects}
+              placeholder="Key academic or personal projects"
+              multiline
+              numberOfLines={3}
+            />
+            <AccessibleInput
               label="Experience"
               value={experience}
               onChangeText={setExperience}
@@ -908,24 +1214,21 @@ export function WorkAssistantScreen() {
               multiline
               numberOfLines={2}
             />
+            <AccessibleInput
+              label="Certifications & Achievements (Optional)"
+              value={certifications}
+              onChangeText={setCertifications}
+              placeholder="Awards, certificates, hackathons"
+              multiline
+              numberOfLines={2}
+            />
 
             <AccessibleButton
               label="Generate Resume"
               variant="primary"
               icon="document-text-outline"
               loading={isGeneratingResume}
-              onPress={() =>
-                buildResume({
-                  fullName,
-                  targetRole,
-                  email: resumeEmail,
-                  phone,
-                  summary,
-                  skills,
-                  experience,
-                  education,
-                })
-              }
+              onPress={() => setShowGenerateResumeConfirm(true)}
             />
           </View>
 
@@ -982,6 +1285,14 @@ export function WorkAssistantScreen() {
                 )}
 
                 <AccessibleButton
+                  label="Save & Download PDF Resume (Confirm First)"
+                  variant="secondary"
+                  icon="download-outline"
+                  onPress={() => requestExportPdfResume(resumeDraft, fullName)}
+                  accessibilityLabel="Save and download PDF resume"
+                />
+
+                <AccessibleButton
                   label="Share or Export Resume (Confirm First)"
                   variant="primary"
                   icon="share-outline"
@@ -992,6 +1303,31 @@ export function WorkAssistantScreen() {
           ) : null}
         </View>
       )}
+
+      {/* Confirmation before generating final resume */}
+      <ConfirmDialog
+        visible={showGenerateResumeConfirm}
+        title="Confirm Resume Generation"
+        message={`Generate your formatted resume for ${fullName || 'you'}? You can preview, save as PDF, or edit any section afterwards.`}
+        confirmLabel="Generate Resume"
+        cancelLabel="Review Details"
+        onConfirm={() => {
+          setShowGenerateResumeConfirm(false);
+          void buildResume({
+            fullName,
+            targetRole,
+            email: resumeEmail,
+            phone,
+            summary,
+            skills,
+            projects,
+            experience,
+            education,
+            certifications,
+          });
+        }}
+        onCancel={() => setShowGenerateResumeConfirm(false)}
+      />
 
       {/* Mandatory Confirmation Dialog before External Actions */}
       <ConfirmDialog

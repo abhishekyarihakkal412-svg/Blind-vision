@@ -27,6 +27,10 @@ class DocumentListItem(BaseModel):
 class DocumentPageItem(BaseModel):
     page_number: int
     text: str
+    exact_content: str = ""
+    summary: str = ""
+    main_topic: str = ""
+    key_points: List[str] = Field(default_factory=list)
     headings: List[str] = Field(default_factory=list)
     paragraphs: List[str] = Field(default_factory=list)
     tables: List[str] = Field(default_factory=list)
@@ -39,6 +43,7 @@ class DocumentReadRequest(BaseModel):
 
 class DocumentReadResponse(BaseModel):
     document_id: str
+    document_name: str = ""
     file_name: str
     extraction_method: Literal[
         "pdf-text", "tesseract-ocr", "gemini-ocr", "plain-text"
@@ -47,6 +52,7 @@ class DocumentReadResponse(BaseModel):
     summary: str
     key_points: List[str]
     uncertainty_note: str
+    total_pages: int = 1
     page_count: int = 1
     pages: List[DocumentPageItem] = Field(default_factory=list)
     headings: List[str] = Field(default_factory=list)
