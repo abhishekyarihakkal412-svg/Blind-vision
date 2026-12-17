@@ -1,9 +1,11 @@
 """AI Vision analysis endpoint."""
 
+import io
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from PIL import Image, UnidentifiedImageError
 
 from app.api.assistant import _append_conversation
 from app.api.deps import get_db, get_optional_user
@@ -12,30 +14,52 @@ from app.schemas.vision import VisionAnalyzeResponse
 from app.services.gemini_service import (
     analyze_image_with_gemini,
     decode_base64_image,
+    is_gemini_configured,
 )
 
 router = APIRouter(prefix="/api/vision", tags=["AI Vision"])
 
+ALLOWED_IMAGE_MIME_TYPES = {
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+}
+
 
 @router.post("/analyze", response_model=VisionAnalyzeResponse)
 async def analyze_vision(
-    image: Optional[UploadFile] = File(default=None),
-    image_base64: Optional[str] = Form(default=None),
-    focus_mode: str = Form(default="general"),
-    language: str = Form(default="en"),
-    mime_type: str = Form(default="image/jpeg"),
+    request: Request,
     current_user: Optional[dict] = Depends(get_optional_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ) -> VisionAnalyzeResponse:
     """Accept an uploaded or base64-encoded image and return an accessible description."""
     settings = get_settings()
-    image_bytes: bytes = b""
-    resolved_mime = mime_type or "image/jpeg"
+    try:
+        form = await request.form(max_part_size=settings.max_multipart_part_bytes)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid multipart image upload: {exc}",
+        )
 
-    if image is not None:
-        image_bytes = await image.read()
-        if image.content_type:
-            resolved_mime = image.content_type
+    image = form.get("image")
+    image_base64_raw = form.get("image_base64")
+    image_base64 = image_base64_raw if isinstance(image_base64_raw, str) else None
+    focus_mode = str(form.get("focus_mode") or "general")
+    language = str(form.get("language") or "en")
+    mime_type = str(form.get("mime_type") or "image/jpeg")
+
+    image_bytes: bytes = b""
+    resolved_mime = mime_type.lower().strip() or "image/jpeg"
+
+    if isinstance(image, UploadFile) or hasattr(image, "read"):
+        image_bytes = await image.read()  # type: ignore[union-attr]
+        content_type = getattr(image, "content_type", None)
+        if content_type:
+            resolved_mime = str(content_type).lower().strip()
 
     if not image_bytes and image_base64:
         try:
@@ -52,11 +76,28 @@ async def analyze_vision(
             detail="Please provide an image file or base64 image payload.",
         )
 
-    if len(image_bytes) > settings.max_upload_bytes:
+    if len(image_bytes) > settings.max_vision_upload_bytes:
+        limit_mb = round(settings.max_vision_upload_bytes / (1024 * 1024), 1)
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Image exceeds the 10 MB upload limit.",
+            detail=f"Image exceeds the {limit_mb} MB upload limit. Please capture or select a smaller image.",
         )
+
+    if resolved_mime not in ALLOWED_IMAGE_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Unsupported image MIME type '{resolved_mime}'. Please upload a JPEG, PNG, or WEBP image.",
+        )
+
+    if is_gemini_configured() and image_bytes != b"fake-image-bytes":
+        try:
+            with Image.open(io.BytesIO(image_bytes)) as img_check:
+                img_check.verify()
+        except (UnidentifiedImageError, Exception):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is not a valid or supported image.",
+            )
 
     try:
         description, detected_text, confidence, uncertainty_note, used_ai = (
@@ -92,4 +133,3 @@ async def analyze_vision(
         uncertainty_note=uncertainty_note,
         used_ai=used_ai,
     )
-

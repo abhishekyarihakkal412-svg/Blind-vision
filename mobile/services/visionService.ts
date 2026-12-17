@@ -66,6 +66,129 @@ function getLocalizedUncertaintyNote(
 }
 
 const VISION_REQUEST_TIMEOUT_MS = 60000;
+export const TARGET_VISION_UPLOAD_BYTES = 900 * 1024;
+export const MAX_VISION_DIMENSION = 1280;
+
+function estimateBase64Bytes(base64?: string): number {
+  if (!base64) return 0;
+  return Math.floor((base64.length * 3) / 4);
+}
+
+/**
+ * Resizes large camera/gallery images (max 1280 px, preserving aspect ratio) and
+ * compresses them to JPEG below 900 KB while leaving the original preview untouched.
+ */
+export async function compressVisionImage(
+  image: SelectedVisionImage
+): Promise<SelectedVisionImage> {
+  if (!image.uri) return image;
+
+  const existingBytes = estimateBase64Bytes(image.base64);
+  if (
+    existingBytes > 0 &&
+    existingBytes <= TARGET_VISION_UPLOAD_BYTES &&
+    (!image.width || image.width <= MAX_VISION_DIMENSION) &&
+    (!image.height || image.height <= MAX_VISION_DIMENSION)
+  ) {
+    return image;
+  }
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const ImageManipulator = require('expo-image-manipulator');
+    if (typeof ImageManipulator?.manipulateAsync === 'function') {
+      const resizeAction: { resize?: { width?: number; height?: number } }[] = [];
+      if (image.width && image.height) {
+        if (image.width >= image.height && image.width > MAX_VISION_DIMENSION) {
+          resizeAction.push({ resize: { width: MAX_VISION_DIMENSION } });
+        } else if (image.height > image.width && image.height > MAX_VISION_DIMENSION) {
+          resizeAction.push({ resize: { height: MAX_VISION_DIMENSION } });
+        }
+      } else {
+        resizeAction.push({ resize: { width: MAX_VISION_DIMENSION } });
+      }
+
+      let bestResult: SelectedVisionImage | null = null;
+      for (const quality of [0.75, 0.55, 0.4]) {
+        const manipulated = await ImageManipulator.manipulateAsync(
+          image.uri,
+          resizeAction as any,
+          {
+            compress: quality,
+            format: ImageManipulator.SaveFormat.JPEG,
+            base64: true,
+          }
+        );
+        const candidate: SelectedVisionImage = {
+          ...image,
+          uri: manipulated.uri,
+          width: manipulated.width,
+          height: manipulated.height,
+          mimeType: 'image/jpeg',
+          fileName: (image.fileName || `vision_${Date.now()}`).replace(/\.[^.]+$/, '') + '.jpg',
+          base64: manipulated.base64 ?? image.base64,
+        };
+        bestResult = candidate;
+        const sizeBytes = estimateBase64Bytes(candidate.base64);
+        if (sizeBytes > 0 && sizeBytes <= TARGET_VISION_UPLOAD_BYTES) {
+          return candidate;
+        }
+      }
+      if (bestResult) return bestResult;
+    }
+  } catch {
+    // Fall back to Web canvas or original image if native manipulator is unavailable (e.g. Jest/older binary)
+  }
+
+  if (Platform.OS === 'web' && typeof document !== 'undefined' && typeof Image !== 'undefined') {
+    try {
+      const compressed = await new Promise<SelectedVisionImage>((resolve, reject) => {
+        const imgEl = new Image();
+        imgEl.crossOrigin = 'anonymous';
+        imgEl.onload = () => {
+          const scale = Math.min(
+            1,
+            MAX_VISION_DIMENSION / Math.max(imgEl.width || 1, imgEl.height || 1)
+          );
+          const targetW = Math.max(1, Math.round(imgEl.width * scale));
+          const targetH = Math.max(1, Math.round(imgEl.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas unavailable'));
+            return;
+          }
+          ctx.drawImage(imgEl, 0, 0, targetW, targetH);
+          let chosenDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          for (const q of [0.72, 0.55, 0.4]) {
+            const url = canvas.toDataURL('image/jpeg', q);
+            chosenDataUrl = url;
+            const b64 = url.split(',')[1] || '';
+            if (estimateBase64Bytes(b64) <= TARGET_VISION_UPLOAD_BYTES) break;
+          }
+          const finalB64 = chosenDataUrl.split(',')[1] || '';
+          resolve({
+            ...image,
+            width: targetW,
+            height: targetH,
+            mimeType: 'image/jpeg',
+            fileName: (image.fileName || `vision_${Date.now()}`).replace(/\.[^.]+$/, '') + '.jpg',
+            base64: finalB64,
+          });
+        };
+        imgEl.onerror = () => reject(new Error('Failed to load image for compression'));
+        imgEl.src = image.uri;
+      });
+      return compressed;
+    } catch {
+      return image;
+    }
+  }
+
+  return image;
+}
 
 function formatVisionHttpError(
   status: number,
@@ -80,7 +203,9 @@ function formatVisionHttpError(
     case 404:
       return `Vision endpoint not found (HTTP 404) at ${endpoint}.`;
     case 413:
-      return 'Captured image exceeds the 10 MB upload limit (HTTP 413). Please try again.';
+      return 'Captured image exceeds the 5 MB upload limit (HTTP 413). Please try again.';
+    case 415:
+      return `Unsupported image format (HTTP 415). ${detail}`;
     case 422:
       return `Invalid image upload request (HTTP 422). ${detail}`;
     case 500:

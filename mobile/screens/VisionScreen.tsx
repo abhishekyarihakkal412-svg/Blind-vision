@@ -58,6 +58,7 @@ export function VisionScreen() {
     focusMode,
     setFocusMode,
     isAnalyzing,
+    uploadStage,
     isSpeaking,
     analysisResult,
     errorMessage,
@@ -589,9 +590,19 @@ export function VisionScreen() {
             },
           ]}
         >
-          <ActivityIndicator size="large" color={palette.primary} />
+          <ActivityIndicator
+            size="large"
+            color={palette.primary}
+            accessibilityLabel={
+              uploadStage === 'compressing'
+                ? 'Compressing image before upload'
+                : 'Uploading and analyzing image'
+            }
+          />
           <AccessibleText variant="subheading" center>
-            Analyzing image...
+            {uploadStage === 'compressing'
+              ? 'Compressing image for upload...'
+              : 'Uploading and analyzing image...'}
           </AccessibleText>
         </View>
       ) : null}

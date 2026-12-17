@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     google_maps_api_key: str = ""
     tesseract_cmd: str = "tesseract"
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
+    max_vision_upload_bytes: int = 5 * 1024 * 1024  # 5 MB
+    max_multipart_part_bytes: int = 10 * 1024 * 1024  # 10 MB for multipart form parts
     emergency_webhook_url: str = ""
 
     model_config = SettingsConfigDict(

@@ -5,6 +5,7 @@ import type { CameraType } from 'expo-camera/build/Camera.types';
 import * as ImagePicker from 'expo-image-picker';
 import {
   analyzeVisionImage,
+  compressVisionImage,
   recordConversationTurn,
   speakText,
   stopSpeech,
@@ -28,6 +29,8 @@ export function useVisionAssistant() {
 
   const cameraRef = useRef<CameraView | null>(null);
   const captureInFlightRef = useRef(false);
+  const analysisInFlightRef = useRef(false);
+  const compressedImageRef = useRef<{ sourceUri: string; image: SelectedVisionImage } | null>(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [facing, setFacing] = useState<CameraType>('back');
@@ -35,6 +38,7 @@ export function useVisionAssistant() {
     useState<SelectedVisionImage | null>(null);
   const [focusMode, setFocusMode] = useState<VisionFocusMode>('general');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [uploadStage, setUploadStage] = useState<'idle' | 'compressing' | 'uploading'>('idle');
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [analysisResult, setAnalysisResult] =
     useState<VisionAnalysisResult | null>(null);
@@ -90,16 +94,32 @@ export function useVisionAssistant() {
       silentSpeak = false,
       skipPreSpeech = false
     ): Promise<VisionAnalysisResult | null> => {
+      if (analysisInFlightRef.current) return null;
+      analysisInFlightRef.current = true;
       setIsAnalyzing(true);
       setErrorMessage('');
       stopAudio();
-      if (!silentSpeak && !skipPreSpeech) {
-        announce('Analyzing image, please wait...');
-      }
 
       try {
+        let uploadImage: SelectedVisionImage;
+        if (compressedImageRef.current?.sourceUri === image.uri) {
+          uploadImage = compressedImageRef.current.image;
+        } else {
+          setUploadStage('compressing');
+          if (!silentSpeak && !skipPreSpeech) {
+            announce('Compressing image for upload, please wait...');
+          }
+          uploadImage = await compressVisionImage(image);
+          compressedImageRef.current = { sourceUri: image.uri, image: uploadImage };
+        }
+
+        setUploadStage('uploading');
+        if (!silentSpeak && !skipPreSpeech) {
+          announce('Uploading and analyzing image, please wait...');
+        }
+
         const result = await analyzeVisionImage(
-          image,
+          uploadImage,
           mode,
           settings.language,
           session?.accessToken
@@ -129,6 +149,8 @@ export function useVisionAssistant() {
         }
         return null;
       } finally {
+        analysisInFlightRef.current = false;
+        setUploadStage('idle');
         setIsAnalyzing(false);
       }
     },
@@ -341,6 +363,7 @@ export function useVisionAssistant() {
 
   const clearSelection = useCallback(() => {
     stopAudio();
+    compressedImageRef.current = null;
     setSelectedImage(null);
     setAnalysisResult(null);
     setErrorMessage('');
@@ -363,6 +386,7 @@ export function useVisionAssistant() {
     focusMode,
     setFocusMode,
     isAnalyzing,
+    uploadStage,
     isSpeaking,
     analysisResult,
     errorMessage,
