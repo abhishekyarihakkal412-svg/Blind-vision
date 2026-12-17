@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 1440
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.8-flash"
     google_maps_api_key: str = ""
     tesseract_cmd: str = "tesseract"
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
