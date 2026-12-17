@@ -1,9 +1,11 @@
 """AI Vision analysis endpoint."""
 
+import asyncio
 import io
+import time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from PIL import Image, UnidentifiedImageError
 
@@ -32,10 +34,12 @@ ALLOWED_IMAGE_MIME_TYPES = {
 @router.post("/analyze", response_model=VisionAnalyzeResponse)
 async def analyze_vision(
     request: Request,
+    response: Response,
     current_user: Optional[dict] = Depends(get_optional_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ) -> VisionAnalyzeResponse:
     """Accept an uploaded or base64-encoded image and return an accessible description."""
+    t_req_start = time.perf_counter()
     settings = get_settings()
     try:
         form = await request.form(max_part_size=settings.max_multipart_part_bytes)
@@ -99,9 +103,11 @@ async def analyze_vision(
                 detail="Uploaded file is not a valid or supported image.",
             )
 
+    t_gemini_start = time.perf_counter()
     try:
         description, detected_text, confidence, uncertainty_note, used_ai = (
-            analyze_image_with_gemini(
+            await asyncio.to_thread(
+                analyze_image_with_gemini,
                 image_bytes=image_bytes,
                 mime_type=resolved_mime,
                 focus_mode=focus_mode,
@@ -113,6 +119,10 @@ async def analyze_vision(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Gemini vision analysis failed: {exc}",
         )
+    gemini_ms = round((time.perf_counter() - t_gemini_start) * 1000, 1)
+    total_backend_ms = round((time.perf_counter() - t_req_start) * 1000, 1)
+    response.headers["X-VisionMate-Gemini-Ms"] = str(gemini_ms)
+    response.headers["X-VisionMate-Backend-Ms"] = str(total_backend_ms)
 
     user_id = current_user["id"] if current_user else "guest"
     await _append_conversation(

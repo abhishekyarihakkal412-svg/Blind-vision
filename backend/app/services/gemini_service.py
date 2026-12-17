@@ -32,7 +32,7 @@ def _get_client():
     settings = get_settings()
     return genai.Client(
         api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(timeout=60000),
+        http_options=types.HttpOptions(timeout=25000),
     )
 
 
@@ -42,6 +42,8 @@ def _is_transient_capacity_error(exc: Exception) -> bool:
         token in msg
         for token in (
             "503",
+            "504",
+            "DEADLINE_EXCEEDED",
             "UNAVAILABLE",
             "429",
             "RESOURCE_EXHAUSTED",
@@ -174,6 +176,7 @@ def analyze_image_with_gemini(
         contents=[instruction, image_part],
         config=types.GenerateContentConfig(
             temperature=0.2,
+            max_output_tokens=220,
             response_mime_type="application/json",
         ),
     )

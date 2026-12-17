@@ -101,7 +101,9 @@ export function useVisionAssistant() {
       stopAudio();
 
       try {
+        const tTotalStart = Date.now();
         let uploadImage: SelectedVisionImage;
+        let compressionMs = 0;
         if (compressedImageRef.current?.sourceUri === image.uri) {
           uploadImage = compressedImageRef.current.image;
         } else {
@@ -109,7 +111,9 @@ export function useVisionAssistant() {
           if (!silentSpeak && !skipPreSpeech) {
             announce('Compressing image for upload, please wait...');
           }
+          const tCompStart = Date.now();
           uploadImage = await compressVisionImage(image);
+          compressionMs = Date.now() - tCompStart;
           compressedImageRef.current = { sourceUri: image.uri, image: uploadImage };
         }
 
@@ -118,12 +122,20 @@ export function useVisionAssistant() {
           announce('Uploading and analyzing image, please wait...');
         }
 
+        const tUploadStart = Date.now();
         const result = await analyzeVisionImage(
           uploadImage,
           mode,
           settings.language,
           session?.accessToken
         );
+        const uploadAndBackendMs = Date.now() - tUploadStart;
+        const totalMs = Date.now() - tTotalStart;
+        if (__DEV__) {
+          console.log(
+            `[VisionMate] Vision timing: compression=${compressionMs}ms upload+backend=${uploadAndBackendMs}ms total=${totalMs}ms`
+          );
+        }
         setAnalysisResult(result);
         triggerHaptic('success');
         recordConversationTurn({

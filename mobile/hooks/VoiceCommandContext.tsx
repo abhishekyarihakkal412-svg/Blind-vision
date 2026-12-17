@@ -210,6 +210,8 @@ export function VoiceCommandProvider({
 
   const activeSessionRef = useRef<ActiveVoiceSession | null>(null);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const continuousRetryCountRef = useRef(0);
+  const lastCommandRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const continuousRef = useRef(false);
   const awaitingWakeCommandRef = useRef(false);
   const appStateRef = useRef<string>(AppState.currentState ?? 'active');
@@ -378,6 +380,16 @@ export function VoiceCommandProvider({
     ) => {
       const cleaned = rawText.trim();
       if (!cleaned) return;
+
+      const now = Date.now();
+      if (
+        lastCommandRef.current.text.toLowerCase() === cleaned.toLowerCase() &&
+        now - lastCommandRef.current.at < 1500
+      ) {
+        return;
+      }
+      lastCommandRef.current = { text: cleaned, at: now };
+      continuousRetryCountRef.current = 0;
 
       clearResumeTimer();
       const current = settingsRef.current;
@@ -599,7 +611,9 @@ export function VoiceCommandProvider({
   const startListening = useCallback(
     async (fromContinuousLoop = false) => {
       if (assistantStateRef.current === 'listening') {
-        stopListening();
+        if (!fromContinuousLoop) {
+          stopListening();
+        }
         return;
       }
 
@@ -674,6 +688,23 @@ export function VoiceCommandProvider({
               }
               updateAssistantState('idle');
               scheduleContinuousResume();
+              return;
+            }
+            if (
+              continuousRef.current &&
+              appStateRef.current === 'active' &&
+              code !== 'not-allowed' &&
+              code !== 'service-not-allowed' &&
+              continuousRetryCountRef.current < 3
+            ) {
+              continuousRetryCountRef.current += 1;
+              updateAssistantState('idle');
+              clearResumeTimer();
+              resumeTimerRef.current = setTimeout(() => {
+                if (continuousRef.current && appStateRef.current === 'active') {
+                  startListeningRef.current(true).catch(() => { });
+                }
+              }, 1200);
               return;
             }
             if (code === 'not-allowed' || code === 'service-not-allowed') {

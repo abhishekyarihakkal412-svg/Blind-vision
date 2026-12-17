@@ -48,6 +48,7 @@ export function SmartMapView({
   const [zoom, setZoom] = useState(16);
   const [containerWidth, setContainerWidth] = useState(340);
   const [focusMode, setFocusMode] = useState<'user' | 'destination'>('user');
+  const [tileErrorCount, setTileErrorCount] = useState(0);
 
   useEffect(() => {
     if (destination) {
@@ -157,14 +158,26 @@ export function SmartMapView({
       index: idx + 1,
       pos: project(place.latitude, place.longitude),
     }));
-    const routeDots = (route?.polylinePoints ?? [])
-      .filter((_, idx) => idx % Math.max(1, Math.floor((route?.polylinePoints.length ?? 1) / 16)) === 0)
-      .map((pt, idx) => ({
-        key: `rp_${idx}`,
-        pos: project(pt[0], pt[1]),
-      }));
+    const routeSegments: { key: string; cx: number; cy: number; length: number; angleDeg: number }[] = [];
+    const pts = route?.polylinePoints ?? [];
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const a = project(pts[i][0], pts[i][1]);
+      const b = project(pts[i + 1][0], pts[i + 1][1]);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      if (length >= 1) {
+        routeSegments.push({
+          key: `seg_${i}`,
+          cx: (a.x + b.x) / 2,
+          cy: (a.y + b.y) / 2,
+          length,
+          angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
+        });
+      }
+    }
 
-    return { tiles, userPos, destPos, nearbyPins, routeDots };
+    return { tiles, userPos, destPos, nearbyPins, routeSegments };
   }, [
     centerLat,
     centerLng,
@@ -322,7 +335,13 @@ export function SmartMapView({
         {nativeMapData?.tiles.map((tile) => (
           <Image
             key={tile.key}
-            source={{ uri: tile.url }}
+            source={{
+              uri: tile.url,
+              headers: {
+                'User-Agent': 'VisionMate/1.0 (+https://github.com/abhishekyarihakkal412-svg/Blind-vision)',
+              },
+            }}
+            onError={() => setTileErrorCount((c) => c + 1)}
             style={[
               styles.tileImage,
               { left: tile.left, top: tile.top, width: TILE_SIZE, height: TILE_SIZE },
@@ -330,15 +349,28 @@ export function SmartMapView({
           />
         ))}
 
-        {nativeMapData?.routeDots.map((dot) => (
+        {nativeMapData?.routeSegments.map((seg) => (
           <View
-            key={dot.key}
+            key={seg.key}
             style={[
-              styles.routeDot,
-              { left: dot.pos.x - 4, top: dot.pos.y - 4 },
+              styles.routeSegment,
+              {
+                left: seg.cx - seg.length / 2,
+                top: seg.cy - 2.5,
+                width: seg.length,
+                transform: [{ rotate: `${seg.angleDeg}deg` }],
+              },
             ]}
           />
         ))}
+
+        {tileErrorCount > 3 ? (
+          <View style={styles.offlineTileBadge}>
+            <AccessibleText variant="caption" style={{ color: '#F8FAFC' }}>
+              Map tiles unavailable offline — GPS markers & spoken directions active
+            </AccessibleText>
+          </View>
+        ) : null}
 
         {nativeMapData?.nearbyPins.map((pin) => (
           <View
@@ -454,14 +486,21 @@ const styles = StyleSheet.create({
   tileImage: {
     position: 'absolute',
   },
-  routeDot: {
+  routeSegment: {
     position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: '#22D3EE',
-    borderWidth: 1,
-    borderColor: '#0F172A',
+  },
+  offlineTileBadge: {
+    position: 'absolute',
+    bottom: 6,
+    left: 8,
+    right: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
   },
   userMarker: {
     position: 'absolute',
