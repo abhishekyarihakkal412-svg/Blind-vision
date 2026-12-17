@@ -12,10 +12,8 @@ from app.schemas.work import EmailDraftRequest, ResumeRequest
 from app.utils.language import language_instruction
 
 FALLBACK_MODELS = [
-    "gemini-3.8-flash",
-    "gemini-3.8-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
 ]
 
 
@@ -88,7 +86,7 @@ def _generate_with_fallback(contents: Any, config: Any):
     if last_exc is not None:
         if _is_transient_capacity_error(last_exc):
             raise RuntimeError(
-                "Gemini AI servers are temporarily busy (503). Please wait a few seconds and try again."
+                f"All configured Gemini vision models failed due to transient capacity/timeout errors ({type(last_exc).__name__}: {last_exc}). Please try again in a moment."
             ) from last_exc
         raise last_exc
     raise RuntimeError("No Gemini models configured.")
