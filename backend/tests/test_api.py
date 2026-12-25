@@ -879,6 +879,44 @@ async def test_speech_rate_2x_disclaimer_and_emergency_sos_flow(
     assert stop_res.json()["is_active"] is False
     assert stop_res.json()["map_url"] == ""
 
+    # Verify event_id idempotency & location_available=False handling
+    no_gps_1 = await client.post(
+        "/api/emergency/sos/start",
+        headers=headers,
+        json={
+            "latitude": None,
+            "longitude": None,
+            "location_available": False,
+            "duration_minutes": 15,
+            "consent_confirmed": True,
+            "event_id": "evt_backend_dedup_001",
+        },
+    )
+    assert no_gps_1.status_code == 201
+    no_gps_data = no_gps_1.json()
+    assert no_gps_data["event_id"] == "evt_backend_dedup_001"
+    assert no_gps_data["latitude"] is None
+    assert no_gps_data["longitude"] is None
+    assert no_gps_data["map_url"] == ""
+    assert "Current GPS location is unavailable." in no_gps_data["alert_message"]
+
+    # Duplicate event_id returns same session_id without creating a duplicate session
+    no_gps_2 = await client.post(
+        "/api/emergency/sos/start",
+        headers=headers,
+        json={
+            "latitude": None,
+            "longitude": None,
+            "location_available": False,
+            "duration_minutes": 15,
+            "consent_confirmed": True,
+            "event_id": "evt_backend_dedup_001",
+        },
+    )
+    assert no_gps_2.status_code == 201
+    assert no_gps_2.json()["session_id"] == no_gps_data["session_id"]
+    await client.post(f"/api/emergency/sos/{no_gps_data['session_id']}/stop", headers=headers)
+
     del_res = await client.delete(f"/api/emergency/contacts/{contact_id}", headers=headers)
     assert del_res.status_code == 204
 

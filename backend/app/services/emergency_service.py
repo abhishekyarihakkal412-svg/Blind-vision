@@ -45,6 +45,7 @@ def _format_contact(doc: dict) -> EmergencyContactOut:
         name=doc["name"],
         phone=doc["phone"],
         relationship=doc.get("relationship", "Family"),
+        priority=doc.get("priority", "other"),
         email=doc.get("email"),
         source=doc.get("source", "manual"),
         created_at=doc.get("created_at", utc_now_iso()),
@@ -75,6 +76,7 @@ async def add_emergency_contact(
         "name": payload.name.strip(),
         "phone": payload.phone.strip(),
         "relationship": payload.relationship.strip() or "Family",
+        "priority": payload.priority,
         "email": payload.email.strip() if payload.email else None,
         "source": payload.source,
         "created_at": now,
@@ -162,8 +164,8 @@ async def _dispatch_server_webhook(
     contacts: List[EmergencyContactOut],
     alert_message: str,
     map_url: str,
-    latitude: float,
-    longitude: float,
+    latitude: Optional[float],
+    longitude: Optional[float],
     expires_at: str,
 ) -> Tuple[str, str]:
     settings = get_settings()
@@ -188,7 +190,10 @@ async def _dispatch_server_webhook(
         async with httpx.AsyncClient(timeout=8.0) as client:
             res = await client.post(webhook_url, json=payload)
             if 200 <= res.status_code < 300:
-                return ("delivered", "Emergency notification accepted by configured relay service.")
+                return (
+                    "delivered",
+                    "Emergency alert accepted by configured SMS/relay provider (actual recipient delivery depends on carrier).",
+                )
             return (
                 "failed",
                 f"Configured emergency relay returned status {res.status_code}.",
@@ -202,12 +207,13 @@ def _to_session_response(doc: dict) -> SosSessionResponse:
     is_active = bool(doc.get("is_active")) and remaining > 0
     return SosSessionResponse(
         session_id=doc["id"],
+        event_id=doc.get("event_id"),
         is_active=is_active,
         started_at=doc["started_at"],
         expires_at=doc["expires_at"],
         remaining_seconds=remaining,
-        latitude=float(doc.get("latitude", 0.0)),
-        longitude=float(doc.get("longitude", 0.0)),
+        latitude=float(doc["latitude"]) if doc.get("latitude") is not None else None,
+        longitude=float(doc["longitude"]) if doc.get("longitude") is not None else None,
         accuracy_meters=doc.get("accuracy_meters"),
         map_url=doc["map_url"],
         alert_message=doc["alert_message"],
@@ -238,6 +244,13 @@ async def start_sos_session(
             "No trusted emergency contacts are configured. Please add at least one emergency contact in Settings."
         )
 
+    if payload.event_id:
+        existing_event = await db[EMERGENCY_SESSIONS_COLLECTION].find_one(
+            {"user_id": user_id, "event_id": payload.event_id}
+        )
+        if existing_event:
+            return _to_session_response(existing_event)
+
     # Stop any prior active SOS session so only one scoped session runs at a time.
     await db[EMERGENCY_SESSIONS_COLLECTION].update_many(
         {"user_id": user_id, "is_active": True},
@@ -248,21 +261,33 @@ async def start_sos_session(
     expires_dt = now_dt + timedelta(minutes=int(payload.duration_minutes))
     started_at = now_dt.isoformat()
     expires_at = expires_dt.isoformat()
-    map_url = _build_map_url(payload.latitude, payload.longitude)
-    sender_name = user.get("full_name") or "VisionMate User"
-    custom_msg = (payload.custom_message or prefs.custom_message).strip()
-    alert_message = (
-        f"EMERGENCY SOS from {sender_name}: {custom_msg} "
-        f"Current GPS location ({payload.duration_minutes} min live window): {map_url}"
+    has_coords = (
+        payload.location_available
+        and payload.latitude is not None
+        and payload.longitude is not None
     )
+    map_url = _build_map_url(payload.latitude, payload.longitude) if has_coords else ""
+    custom_msg = (payload.custom_message or prefs.custom_message).strip()
+    if map_url:
+        alert_message = (
+            f"EMERGENCY SOS: I need assistance. Please contact me immediately. "
+            f"My current location is: {map_url}."
+        )
+    else:
+        alert_message = (
+            "EMERGENCY SOS: I need assistance. Please contact me immediately. "
+            "Current GPS location is unavailable."
+        )
+    if custom_msg and custom_msg != "I need urgent assistance. Please check my live location and contact me.":
+        alert_message = f"{alert_message} {custom_msg}"
 
     delivery_status, delivery_detail = await _dispatch_server_webhook(
         user=user,
         contacts=contacts,
         alert_message=alert_message,
         map_url=map_url,
-        latitude=payload.latitude,
-        longitude=payload.longitude,
+        latitude=payload.latitude if has_coords else None,
+        longitude=payload.longitude if has_coords else None,
         expires_at=expires_at,
     )
 
@@ -270,12 +295,13 @@ async def start_sos_session(
     doc: Dict[str, object] = {
         "id": session_id,
         "user_id": user_id,
+        "event_id": payload.event_id,
         "is_active": True,
         "started_at": started_at,
         "expires_at": expires_at,
-        "latitude": payload.latitude,
-        "longitude": payload.longitude,
-        "accuracy_meters": payload.accuracy_meters,
+        "latitude": payload.latitude if has_coords else None,
+        "longitude": payload.longitude if has_coords else None,
+        "accuracy_meters": payload.accuracy_meters if has_coords else None,
         "map_url": map_url,
         "alert_message": alert_message,
         "notified_contacts": [c.model_dump() for c in contacts],
