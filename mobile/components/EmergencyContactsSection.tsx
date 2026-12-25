@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { MIN_TOUCH_TARGET, RADIUS, SPACING } from '@/constants';
 import { useAccessibility, useEmergency } from '@/hooks';
 import { loadAllDeviceContactsWithPhones } from '@/services';
-import { ContactMatch, EmergencyShareDuration } from '@/types';
+import { ContactMatch, EmergencyContactPriority, EmergencyShareDuration } from '@/types';
 import { AccessibleButton } from './AccessibleButton';
 import { AccessibleInput } from './AccessibleInput';
 import { AccessibleSwitchRow } from './AccessibleSwitchRow';
@@ -46,6 +46,7 @@ export function EmergencyContactsSection({
   const [nameInput, setNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [relationshipInput, setRelationshipInput] = useState<string>('Family');
+  const [priorityInput, setPriorityInput] = useState<EmergencyContactPriority>('primary');
   const [formFeedback, setFormFeedback] = useState('');
 
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -81,6 +82,7 @@ export function EmergencyContactsSection({
       name: trimmedName,
       phone: trimmedPhone,
       relationship: relationshipInput,
+      priority: priorityInput,
       source: 'manual',
     });
     setNameInput('');
@@ -258,6 +260,43 @@ export function EmergencyContactsSection({
             >
               <AccessibleText variant="caption" bold={selected}>
                 {rel}
+              </AccessibleText>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Priority Selector */}
+      <AccessibleText variant="caption" bold style={styles.subLabel}>
+        Emergency Contact Priority
+      </AccessibleText>
+      <View style={styles.chipWrap} accessibilityRole="radiogroup">
+        {(['primary', 'secondary', 'other'] as const).map((prio) => {
+          const selected = priorityInput === prio;
+          const label = prio === 'primary' ? 'Primary' : prio === 'secondary' ? 'Secondary' : 'Other';
+          return (
+            <Pressable
+              key={prio}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`Priority ${label}`}
+              onPress={() => {
+                triggerHaptic('light');
+                setPriorityInput(prio);
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: selected
+                    ? palette.surfaceElevated
+                    : palette.surface,
+                  borderColor: selected ? palette.primary : palette.border,
+                  borderWidth: selected || palette.highContrast ? 2 : 1,
+                },
+              ]}
+            >
+              <AccessibleText variant="caption" bold={selected}>
+                {label}
               </AccessibleText>
             </Pressable>
           );

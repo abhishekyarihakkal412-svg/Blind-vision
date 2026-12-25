@@ -179,8 +179,8 @@ export function processVoiceCommand(
   currentSpeechVolume = 0.85,
   currentSpeechRate: SpeechRateOption = 1.25
 ): VoiceCommandResult {
-  const cleaned = rawInput.trim();
-  const lower = cleaned.toLowerCase();
+  const cleaned = rawInput.trim().replace(/\s+/g, ' ');
+  const lower = cleaned.toLowerCase().replace(/[.?!,;:]+$/g, '').trim();
 
   if (!cleaned) {
     return {
@@ -415,7 +415,6 @@ export function processVoiceCommand(
       'stop location sharing',
       'stop sharing location',
       'stop sharing',
-      'cancel emergency',
       'ತುರ್ತು ಹಂಚಿಕೆ ನಿಲ್ಲಿಸಿ',
       'ಲೊಕೇಶನ್ ಹಂಚಿಕೆ ನಿಲ್ಲಿಸಿ',
       'आपातकालीन साझा करना बंद',
@@ -481,9 +480,32 @@ export function processVoiceCommand(
 
   if (
     includesAny(lower, [
+      'cancel emergency',
+      'cancel sos',
+      'stop emergency',
+      'abort emergency',
+      'ತುರ್ತು ರದ್ದು',
+      'आपातकाल रद्द',
+    ])
+  ) {
+    return {
+      intent: 'cancel_action',
+      responseText: localizedText(
+        currentLanguage,
+        'Cancelling emergency SOS.',
+        'ತುರ್ತು SOS ರದ್ದುಗೊಳಿಸಲಾಗುತ್ತಿದೆ.',
+        'आपातकालीन SOS रद्द किया जा रहा है।'
+      ),
+      action: { type: 'cancel_action' },
+    };
+  }
+
+  if (
+    includesAny(lower, [
       'visionmate, emergency',
       'visionmate emergency',
       'i need help',
+      'send emergency alert',
       'send my location to my family',
       'send my location',
       'share my live location',
@@ -1464,8 +1486,11 @@ export function processVoiceCommand(
   if (
     includesAny(lower, [
       'stop continuous listening',
+      'stop listening',
       'disable continuous listening',
+      'disable listening',
       'turn off continuous listening',
+      'turn off listening',
       'stop hands free',
       'turn off hands free',
       'exit hands free',

@@ -6,7 +6,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import {
   DEFAULT_EMERGENCY_PREFERENCES,
@@ -36,17 +35,26 @@ export interface SosTriggerOutcome {
   session?: SosSession | null;
 }
 
+export interface SosCountdownOutcome {
+  started: boolean;
+  spokenMessage: string;
+}
+
 interface EmergencyContextValue {
   contacts: EmergencyContact[];
   preferences: EmergencyPreferences;
   activeSession: SosSession | null;
   remainingSeconds: number;
+  sosCountdownSeconds: number;
+  isCountdownActive: boolean;
   isStartingSos: boolean;
   errorMessage: string;
   addContact: (contact: Omit<EmergencyContact, 'id' | 'createdAt'>) => Promise<void>;
   removeContact: (contactId: string) => Promise<void>;
   updatePreferences: (patch: Partial<EmergencyPreferences>) => Promise<void>;
-  triggerEmergencySos: () => Promise<SosTriggerOutcome>;
+  startEmergencyCountdown: () => SosCountdownOutcome;
+  cancelEmergencyCountdown: () => string;
+  triggerEmergencySos: (eventId?: string) => Promise<SosTriggerOutcome>;
   stopEmergencySharing: (reason?: 'manual' | 'expired') => Promise<string>;
   runTestAlert: () => Promise<{ ready: boolean; summary: string }>;
   refreshEmergencyData: () => Promise<void>;
@@ -75,10 +83,15 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
   );
   const [activeSession, setActiveSession] = useState<SosSession | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [sosCountdownSeconds, setSosCountdownSeconds] = useState(0);
   const [isStartingSos, setIsStartingSos] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   const watchSubRef = useRef<Location.LocationSubscription | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pendingEventIdRef = useRef<string | null>(null);
+  const lastDispatchedEventIdRef = useRef<string | null>(null);
+  const isStartingSosRef = useRef(false);
   const activeSessionRef = useRef<SosSession | null>(null);
   activeSessionRef.current = activeSession;
   const contactsRef = useRef<EmergencyContact[]>(contacts);
@@ -95,6 +108,13 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
   const stopWatchers = useCallback(() => {
     watchSubRef.current?.remove();
     watchSubRef.current = null;
+  }, []);
+
+  const clearCountdownTimer = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
   }, []);
 
   const refreshEmergencyData = useCallback(async () => {
@@ -123,8 +143,9 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
     void refreshEmergencyData();
     return () => {
       stopWatchers();
+      clearCountdownTimer();
     };
-  }, [refreshEmergencyData, session?.accessToken, stopWatchers]);
+  }, [clearCountdownTimer, refreshEmergencyData, session?.accessToken, stopWatchers]);
 
   const stopEmergencySharing = useCallback(
     async (reason: 'manual' | 'expired' = 'manual'): Promise<string> => {
@@ -244,7 +265,25 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const triggerEmergencySos = useCallback(async (): Promise<SosTriggerOutcome> => {
+  const triggerEmergencySos = useCallback(async (explicitEventId?: string): Promise<SosTriggerOutcome> => {
+    if (isStartingSosRef.current) {
+      return {
+        ok: false,
+        spokenMessage: 'Emergency SOS is already being processed.',
+      };
+    }
+
+    const eventId =
+      explicitEventId?.trim() ||
+      `sos_evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    if (lastDispatchedEventIdRef.current === eventId) {
+      return {
+        ok: true,
+        spokenMessage: 'Emergency alert for this event was already processed.',
+        session: activeSessionRef.current,
+      };
+    }
+
     const lang = settingsRef.current.language;
     const currentContacts = contactsRef.current;
     const currentPrefs = prefsRef.current;
@@ -276,74 +315,86 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, spokenMessage: msg };
     }
 
+    isStartingSosRef.current = true;
     setIsStartingSos(true);
     announce(
       emergencyText(
         lang,
-        'Starting emergency process. Getting your current GPS location.',
-        'ತುರ್ತು ಪ್ರಕ್ರಿಯೆಯನ್ನು ಪ್ರಾರಂಭಿಸಲಾಗುತ್ತಿದೆ. ನಿಮ್ಮ ಪ್ರಸ್ತುತ GPS ಸ್ಥಳವನ್ನು ಪಡೆಯಲಾಗುತ್ತಿದೆ.',
-        'आपातकालीन प्रक्रिया शुरू की जा रही है। आपका वर्तमान GPS स्थान प्राप्त किया जा रहा है।'
+        'Preparing emergency alert and checking your current GPS location.',
+        'ತುರ್ತು ಎಚ್ಚರಿಕೆಯನ್ನು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ ಮತ್ತು ಪ್ರಸ್ತುತ GPS ಸ್ಥಳವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ.',
+        'आपातकालीन अलर्ट तैयार किया जा रहा है और आपका वर्तमान GPS स्थान जाँचा जा रहा है।'
       ),
       { speak: true, interrupt: true }
     );
 
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) {
-        const msg =
-          perm.canAskAgain === false
-            ? 'Location permission is blocked. Enable location access in device Settings before sending an emergency location alert.'
-            : 'Location permission was denied. Cannot share your GPS location without location permission.';
-        setErrorMessage(msg);
-        triggerHaptic('error');
-        announce(msg, { speak: true, interrupt: true });
-        return { ok: false, spokenMessage: msg };
+      let latitude: number | null = null;
+      let longitude: number | null = null;
+      let accuracyMeters: number | null = null;
+      let gpsNote = '';
+
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.granted) {
+          const gpsOn = await Location.hasServicesEnabledAsync().catch(() => true);
+          if (gpsOn) {
+            try {
+              const pos = await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.High,
+              });
+              latitude = pos.coords.latitude;
+              longitude = pos.coords.longitude;
+              accuracyMeters = pos.coords.accuracy ?? null;
+            } catch {
+              const lastPos = await Location.getLastKnownPositionAsync().catch(() => null);
+              if (lastPos) {
+                latitude = lastPos.coords.latitude;
+                longitude = lastPos.coords.longitude;
+                accuracyMeters = lastPos.coords.accuracy ?? null;
+              } else {
+                gpsNote = ' GPS location was unavailable.';
+              }
+            }
+          } else {
+            gpsNote = ' GPS services are turned off.';
+          }
+        } else {
+          gpsNote = ' Location permission is not granted.';
+        }
+      } catch {
+        gpsNote = ' GPS location was unavailable.';
       }
 
-      const gpsOn = await Location.hasServicesEnabledAsync().catch(() => true);
-      if (!gpsOn) {
-        const msg =
-          'GPS location services are turned off on your device. Please enable GPS and try again.';
-        setErrorMessage(msg);
-        triggerHaptic('error');
-        announce(msg, { speak: true, interrupt: true });
-        return { ok: false, spokenMessage: msg };
-      }
-
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
+      lastDispatchedEventIdRef.current = eventId;
 
       const started = await startSosSharingSession({
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        accuracyMeters: pos.coords.accuracy ?? null,
+        latitude,
+        longitude,
+        accuracyMeters,
         contacts: currentContacts,
         preferences: currentPrefs,
         senderName: senderNameRef.current,
         language: lang,
         accessToken: tokenRef.current,
+        eventId,
       });
 
-      if (started.nativeSmsStatus === 'cancelled') {
-        await stopSosSharingSession(started, tokenRef.current);
-        const cancelMsg =
-          'Emergency SMS was cancelled. No emergency alert was sent and live location sharing was stopped.';
-        setErrorMessage(cancelMsg);
-        triggerHaptic('light');
-        announce(cancelMsg, { speak: true, interrupt: true });
-        return { ok: false, spokenMessage: cancelMsg };
-      }
+      const primaryContact =
+        currentContacts.find((c) => c.priority === 'primary') ?? currentContacts[0];
+      const serverDelivered = started.serverDeliveryStatus === 'delivered';
+      const serverAccepted = started.serverDeliveryStatus === 'accepted';
+      const serverUnknown = started.serverDeliveryStatus === 'unknown';
+      const smsDelivered =
+        started.nativeSmsStatus === 'sent' || started.nativeSmsStatus === 'partial';
 
-      if (
-        started.serverDeliveryStatus !== 'delivered' &&
-        started.nativeSmsStatus === 'unavailable'
-      ) {
+      if (!serverDelivered && !serverAccepted && !serverUnknown && !smsDelivered) {
         await stopSosSharingSession(started, tokenRef.current);
+        const detail =
+          started.nativeSmsDetail ||
+          started.serverDeliveryDetail ||
+          'Emergency messaging service is unavailable.';
         const failMsg =
-          Platform.OS === 'web'
-            ? 'Your browser cannot send SMS messages directly, and no backend SMS relay is configured. Location sharing was not delivered. Please call your emergency contact directly or use VisionMate on Android.'
-            : 'Emergency messaging service is unavailable on this device and no backend alert relay is configured. Location was not shared.';
+          `Emergency alert was not sent automatically: ${detail} Say Call Emergency Contact to call ${primaryContact?.name ?? 'your emergency contact'} directly.`;
         setErrorMessage(failMsg);
         triggerHaptic('error');
         announce(failMsg, { speak: true, interrupt: true });
@@ -352,31 +403,120 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
 
       setActiveSession(started);
       setRemainingSeconds(started.remainingSeconds);
-      triggerHaptic('success');
+      triggerHaptic(serverUnknown ? 'medium' : 'success');
 
       const contactNames = currentContacts.map((c) => c.name).join(', ');
-      let okMsg = '';
-      if (started.serverDeliveryStatus === 'delivered' || started.nativeSmsStatus === 'sent') {
-        okMsg = `Emergency alert sent to ${contactNames} with your current location map link. Live location sharing is active for ${currentPrefs.shareDurationMinutes} minutes. Say Stop sharing anytime.`;
-      } else {
-        okMsg = `Emergency SMS prepared for ${contactNames} with your current location map link. Press Send in your messaging app to notify them. Live location sharing is active for ${currentPrefs.shareDurationMinutes} minutes.`;
-      }
+      const locationSummary = started.mapUrl
+        ? 'with your current Google Maps location link'
+        : 'without GPS coordinates because GPS was unavailable';
+      const okMsg =
+        serverDelivered
+          ? `Emergency SMS delivery confirmed by carrier for ${contactNames} ${locationSummary}.${gpsNote} Live sharing window is ${currentPrefs.shareDurationMinutes} minutes.`
+          : serverAccepted
+            ? `Emergency alert accepted by SMS provider for ${contactNames} ${locationSummary} (recipient delivery depends on carrier).${gpsNote} Live sharing window is ${currentPrefs.shareDurationMinutes} minutes.`
+            : serverUnknown
+              ? `Emergency relay timed out after submission; delivery status is uncertain so duplicate SMS was prevented. Say Call Emergency Contact to call ${primaryContact?.name ?? 'your emergency contact'} directly.`
+              : started.nativeSmsStatus === 'sent'
+                ? `Emergency SMS submitted to your mobile carrier for ${contactNames} ${locationSummary}.${gpsNote} Live sharing window is ${currentPrefs.shareDurationMinutes} minutes.`
+                : `Emergency SMS partially submitted for ${contactNames} ${locationSummary}.${gpsNote} ${started.nativeSmsDetail ?? ''}`;
 
       announce(okMsg, { speak: true, interrupt: true });
       return { ok: true, spokenMessage: okMsg, session: started };
     } catch (err) {
       const msg =
         err instanceof Error
-          ? `Unable to share emergency location: ${err.message}`
-          : 'Unable to obtain GPS location or reach the emergency sharing service.';
+          ? `Unable to send emergency alert: ${err.message}`
+          : 'Unable to reach the emergency sharing service.';
       setErrorMessage(msg);
       triggerHaptic('error');
       announce(msg, { speak: true, interrupt: true });
       return { ok: false, spokenMessage: msg };
     } finally {
+      isStartingSosRef.current = false;
       setIsStartingSos(false);
     }
   }, [announce, triggerHaptic]);
+
+  const cancelEmergencyCountdown = useCallback((): string => {
+    clearCountdownTimer();
+    pendingEventIdRef.current = null;
+    setSosCountdownSeconds(0);
+    const lang = settingsRef.current.language;
+    const msg = emergencyText(
+      lang,
+      'Emergency SOS cancelled. No alert was sent.',
+      'ತುರ್ತು SOS ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ. ಯಾವುದೇ ಎಚ್ಚರಿಕೆ ಕಳುಹಿಸಲಾಗಿಲ್ಲ.',
+      'आपातकालीन SOS रद्द कर दिया गया। कोई अलर्ट नहीं भेजा गया।'
+    );
+    triggerHaptic('light');
+    announce(msg, { speak: true, interrupt: true });
+    return msg;
+  }, [announce, clearCountdownTimer, triggerHaptic]);
+
+  const startEmergencyCountdown = useCallback((): SosCountdownOutcome => {
+    const lang = settingsRef.current.language;
+    const currentContacts = contactsRef.current;
+    const currentPrefs = prefsRef.current;
+
+    if (!currentPrefs.locationSharingConsent) {
+      const msg = emergencyText(
+        lang,
+        'Emergency location sharing consent is required before activating SOS. Open Emergency Settings to enable consent.',
+        'SOS ಸಕ್ರಿಯಗೊಳಿಸುವ ಮೊದಲು ಸ್ಥಳ ಹಂಚಿಕೆ ಒಪ್ಪಿಗೆ ಅಗತ್ಯವಿದೆ. ದಯವಿಟ್ಟು ತುರ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ.',
+        'SOS सक्रिय करने से पहले लोकेशन शेयरिंग सहमति आवश्यक है। कृपया इमरजेंसी सेटिंग्स खोलें।'
+      );
+      setErrorMessage(msg);
+      triggerHaptic('error');
+      announce(msg, { speak: true, interrupt: true });
+      return { started: false, spokenMessage: msg };
+    }
+
+    if (currentContacts.length === 0) {
+      const msg = emergencyText(
+        lang,
+        'No emergency contacts are configured. Add a primary emergency contact in Emergency Settings first.',
+        'ಯಾವುದೇ ತುರ್ತು ಸಂಪರ್ಕಗಳನ್ನು ಸೇರಿಸಲಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಮೊದಲು ತುರ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಸಂಪರ್ಕವನ್ನು ಸೇರಿಸಿ.',
+        'कोई आपातकालीन संपर्क नहीं जोड़ा गया है। कृपया पहले इमरजेंसी सेटिंग्स में संपर्क जोड़ें।'
+      );
+      setErrorMessage(msg);
+      triggerHaptic('error');
+      announce(msg, { speak: true, interrupt: true });
+      return { started: false, spokenMessage: msg };
+    }
+
+    if (countdownTimerRef.current || isStartingSosRef.current) {
+      const msg = 'Emergency SOS countdown is already active. Say Cancel Emergency to stop.';
+      return { started: true, spokenMessage: msg };
+    }
+
+    const eventId = `sos_evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    pendingEventIdRef.current = eventId;
+    let remaining = 5;
+    setSosCountdownSeconds(remaining);
+    triggerHaptic('medium');
+
+    const startMsg = emergencyText(
+      lang,
+      'Emergency SOS activated. Sending alert in 5 seconds. Say Cancel Emergency to stop.',
+      'ತುರ್ತು SOS ಸಕ್ರಿಯಗೊಳಿಸಲಾಗಿದೆ. 5 ಸೆಕೆಂಡುಗಳಲ್ಲಿ ಎಚ್ಚರಿಕೆ ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ. ನಿಲ್ಲಿಸಲು ಕ್ಯಾನ್ಸಲ್ ಎಮರ್ಜೆನ್ಸಿ ಎಂದು ಹೇಳಿ.',
+      'आपातकालीन SOS सक्रिय हो गया है। 5 सेकंड में अलर्ट भेजा जा रहा है। रोकने के लिए कैंसल इमरजेंसी बोलें।'
+    );
+
+    countdownTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setSosCountdownSeconds(remaining);
+        return;
+      }
+      clearCountdownTimer();
+      setSosCountdownSeconds(0);
+      const evt = pendingEventIdRef.current ?? eventId;
+      pendingEventIdRef.current = null;
+      void triggerEmergencySos(evt);
+    }, 1000);
+
+    return { started: true, spokenMessage: startMsg };
+  }, [clearCountdownTimer, triggerEmergencySos, triggerHaptic, announce]);
 
   const runTestAlert = useCallback(async () => {
     const baseResult = runSafeEmergencySelfTest(
@@ -405,11 +545,15 @@ export function EmergencyProvider({ children }: { children: React.ReactNode }) {
         preferences,
         activeSession,
         remainingSeconds,
+        sosCountdownSeconds,
+        isCountdownActive: sosCountdownSeconds > 0,
         isStartingSos,
         errorMessage,
         addContact,
         removeContact,
         updatePreferences,
+        startEmergencyCountdown,
+        cancelEmergencyCountdown,
         triggerEmergencySos,
         stopEmergencySharing,
         runTestAlert,

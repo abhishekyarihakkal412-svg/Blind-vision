@@ -1,11 +1,13 @@
 """Authenticated Emergency Contacts & SOS Live Location Sharing endpoints."""
 
+import re
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.api.deps import get_current_user, get_db
+from app.core.config import get_settings
 from app.schemas.emergency import (
     EmergencyContactIn,
     EmergencyContactOut,
@@ -23,11 +25,18 @@ from app.services.emergency_service import (
     get_active_sos_session,
     get_emergency_preferences,
     list_emergency_contacts,
+    reconcile_sos_session,
     replace_emergency_contacts,
     start_sos_session,
     stop_sos_session,
     update_emergency_preferences,
     update_sos_location,
+)
+from app.services.twilio_relay import (
+    apply_twilio_delivery_receipt,
+    dispatch_twilio_sos_relay,
+    verify_twilio_status_signature,
+    verify_visionmate_hmac_signature,
 )
 
 router = APIRouter(prefix="/api/emergency", tags=["Emergency SOS"])
@@ -190,3 +199,108 @@ async def sos_test(
         consent_granted=prefs.location_sharing_consent,
         summary=summary,
     )
+
+
+@router.get("/sos/{session_id}/reconcile", response_model=SosSessionResponse)
+async def sos_reconcile(
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_db),
+) -> SosSessionResponse:
+    """Reconcile an SOS session's delivery status without re-sending alerts."""
+    reconciled = await reconcile_sos_session(db, current_user["id"], session_id)
+    if not reconciled:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emergency SOS session not found.",
+        )
+    return reconciled
+
+
+@router.post("/relay/twilio")
+async def twilio_webhook_relay(
+    request: Request,
+    db: AsyncIOMotorDatabase = Depends(get_db),
+) -> dict:
+    """HMAC-SHA256 authenticated webhook adapter forwarding VisionMate SOS alerts to Twilio."""
+    settings = get_settings()
+    secret = settings.emergency_webhook_secret.strip()
+    raw_body = await request.body()
+    ts = request.headers.get("X-VisionMate-Timestamp")
+    sig = request.headers.get("X-VisionMate-Signature")
+
+    if not verify_visionmate_hmac_signature(raw_body, ts, sig, secret):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing webhook signature.",
+        )
+
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid JSON payload.",
+        )
+
+    relay_status, detail, results = await dispatch_twilio_sos_relay(db, payload)
+    if relay_status == "failed":
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=detail,
+        )
+    return {
+        "status": relay_status,
+        "detail": detail,
+        "results": results,
+    }
+
+
+_SAFE_HOST_RE = re.compile(r"^[a-zA-Z0-9.\-:]+$")
+
+
+def _resolve_twilio_callback_url(request: Request, configured_url: str) -> str:
+    """Resolve the canonical callback URL for Twilio signature validation."""
+    explicit = configured_url.strip()
+    if explicit:
+        return explicit
+
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    scheme = proto if proto in ("http", "https") else request.url.scheme
+
+    raw_host = (request.headers.get("host") or "").strip()
+    netloc = raw_host if raw_host and _SAFE_HOST_RE.match(raw_host) else request.url.netloc
+    query = f"?{request.url.query}" if request.url.query else ""
+    return f"{scheme}://{netloc}{request.url.path}{query}"
+
+
+@router.post("/relay/twilio/status")
+async def twilio_delivery_status_callback(
+    request: Request,
+    db: AsyncIOMotorDatabase = Depends(get_db),
+) -> dict:
+    """Twilio StatusCallback endpoint updating persisted status on confirmed delivery."""
+    settings = get_settings()
+    auth_token = settings.twilio_auth_token.strip()
+    if not auth_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Twilio callback authentication is not configured.",
+        )
+
+    form = await request.form()
+    params = {str(k): str(v) for k, v in form.items()}
+    sig = request.headers.get("X-Twilio-Signature")
+    callback_url = _resolve_twilio_callback_url(request, settings.twilio_status_callback_url)
+    if not verify_twilio_status_signature(callback_url, params, sig, auth_token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Twilio status signature.",
+        )
+
+    matched_event = await apply_twilio_delivery_receipt(
+        db=db,
+        message_sid=params.get("MessageSid", ""),
+        message_status=params.get("MessageStatus", ""),
+    )
+    return {"updated": bool(matched_event), "event_id": matched_event}

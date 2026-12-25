@@ -496,6 +496,9 @@ export interface VoiceHandlerDependencies {
   openNativeDialer?: typeof openNativeDialerForContact;
   getLastDialedContact?: typeof getLastDialedContactRecord;
   speakBeforeDial?: (text: string) => void;
+  startEmergencyCountdown?: () => { started: boolean; spokenMessage: string };
+  cancelEmergencyCountdown?: () => string;
+  isEmergencyCountdownActive?: () => boolean;
   triggerEmergencySos?: () => Promise<{ ok: boolean; spokenMessage: string }>;
   stopEmergencySharing?: () => Promise<string>;
   runTestEmergencyAlert?: () => Promise<{ ready: boolean; summary: string }>;
@@ -1217,6 +1220,19 @@ export async function handleVoiceCommand(
   }
 
   if (command.intent === 'cancel_action') {
+    if (deps.isEmergencyCountdownActive?.() && deps.cancelEmergencyCountdown) {
+      const msg = deps.cancelEmergencyCountdown();
+      return {
+        intent: 'cancel_action',
+        spokenText: msg,
+        responseLanguage,
+        conversationId: activeConversationId,
+        pendingCallMatches: null,
+        pendingConfirmation: null,
+        shouldSpeak: false,
+        executed: true,
+      };
+    }
     if (
       !pendingConfirmation &&
       currentScreen === 'navigation' &&
@@ -2139,13 +2155,45 @@ export async function handleVoiceCommand(
 
       if (outcome.matches.length === 1) {
         const chosen = outcome.matches[0];
-        return executeDialContact(
-          chosen.name,
-          chosen.phoneNumber,
-          deps,
+        const confirmPrompt = localizedText(
           responseLanguage,
-          activeConversationId
+          `Found ${chosen.name}, ending in ${formatSpokenLastFour(chosen.phoneNumber)}. Say yes to place the call, or say no to cancel.`,
+          `${chosen.name} ಕಂಡುಬಂದಿದ್ದಾರೆ. ಕರೆ ಮಾಡಲು ಹೌದು ಎಂದು ಹೇಳಿ, ಅಥವಾ ರದ್ದು ಮಾಡಲು ಬೇಡ ಎಂದು ಹೇಳಿ.`,
+          `${chosen.name} मिल गए हैं। कॉल करने के लिए हाँ कहें, या रद्द करने के लिए नहीं कहें।`
         );
+        return {
+          intent: 'call_contact',
+          spokenText: confirmPrompt,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingCallMatches: null,
+          pendingConfirmation: {
+            intent: 'call_contact',
+            promptMessage: confirmPrompt,
+            cancelMessage: localizedText(
+              responseLanguage,
+              `Call to ${chosen.name} cancelled.`,
+              `${chosen.name} ಅವರಿಗೆ ಕರೆ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.`,
+              `${chosen.name} को कॉल रद्द कर दी गई है।`
+            ),
+            confirm: async () => {
+              const dialOutcome = await executeDialContact(
+                chosen.name,
+                chosen.phoneNumber,
+                deps,
+                responseLanguage,
+                activeConversationId
+              );
+              return {
+                success: dialOutcome.executed,
+                spokenMessage: dialOutcome.spokenText,
+                alreadySpoken: !dialOutcome.shouldSpeak,
+              };
+            },
+          },
+          shouldSpeak: true,
+          executed: true,
+        };
       }
 
       const choicesText = outcome.matches
@@ -2226,6 +2274,19 @@ export async function handleVoiceCommand(
     }
 
     case 'emergency_sos': {
+      if (deps.startEmergencyCountdown) {
+        const countdownRes = deps.startEmergencyCountdown();
+        return {
+          intent: 'emergency_sos',
+          spokenText: countdownRes.spokenMessage,
+          responseLanguage,
+          suggestedRoute: '/emergency-sos',
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: countdownRes.started,
+          executed: countdownRes.started,
+        };
+      }
       const sosPrompt = localizedText(
         responseLanguage,
         'Emergency SOS requested. Say yes to confirm sharing your current GPS location with your trusted family contacts, or say no to cancel.',
@@ -2269,6 +2330,18 @@ export async function handleVoiceCommand(
     }
 
     case 'emergency_stop_sharing': {
+      if (deps.isEmergencyCountdownActive?.() && deps.cancelEmergencyCountdown) {
+        const msg = deps.cancelEmergencyCountdown();
+        return {
+          intent: 'cancel_action',
+          spokenText: msg,
+          responseLanguage,
+          conversationId: activeConversationId,
+          pendingConfirmation: null,
+          shouldSpeak: false,
+          executed: true,
+        };
+      }
       if (deps.stopEmergencySharing) {
         const msg = await deps.stopEmergencySharing();
         return {

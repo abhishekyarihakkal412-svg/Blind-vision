@@ -1,7 +1,7 @@
-import { Linking, Platform } from 'react-native';
-import * as SMS from 'expo-sms';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import {
   EmergencyContact,
+  EmergencyContactPriority,
   EmergencyPreferences,
   EmergencyShareDuration,
   SosSession,
@@ -37,6 +37,7 @@ interface BackendEmergencyContact {
   name: string;
   phone: string;
   relationship: string;
+  priority?: EmergencyContactPriority;
   email?: string | null;
   source: 'manual' | 'device';
   created_at: string;
@@ -52,17 +53,18 @@ interface BackendEmergencyPreferences {
 
 interface BackendSosSession {
   session_id: string;
+  event_id?: string | null;
   is_active: boolean;
   started_at: string;
   expires_at: string;
   remaining_seconds: number;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   accuracy_meters?: number | null;
   map_url: string;
   alert_message: string;
   notified_contacts: BackendEmergencyContact[];
-  server_delivery_status: 'delivered' | 'not_configured' | 'failed';
+  server_delivery_status: 'not_configured' | 'accepted' | 'failed' | 'unknown' | 'delivered';
   server_delivery_detail: string;
   last_updated_at: string;
 }
@@ -73,6 +75,7 @@ function mapContactFromBackend(item: BackendEmergencyContact): EmergencyContact 
     name: item.name,
     phone: item.phone,
     relationship: item.relationship,
+    priority: item.priority ?? 'other',
     email: item.email ?? undefined,
     source: item.source,
     createdAt: item.created_at,
@@ -85,6 +88,7 @@ function mapSessionFromBackend(
 ): SosSession {
   return {
     sessionId: item.session_id,
+    eventId: item.event_id ?? undefined,
     isActive: item.is_active,
     startedAt: item.started_at,
     expiresAt: item.expires_at,
@@ -143,6 +147,7 @@ export async function addEmergencyContactRecord(
           name: contact.name.trim(),
           phone: contact.phone.trim(),
           relationship: contact.relationship.trim() || 'Family',
+          priority: contact.priority ?? 'other',
           email: contact.email?.trim() || null,
           source: contact.source,
         }),
@@ -249,50 +254,187 @@ export async function updateEmergencyPreferencesRecord(
   return next;
 }
 
+interface NativeDirectSmsModule {
+  isSupported?: () => Promise<boolean>;
+  hasSmsPermission?: () => Promise<boolean>;
+  sendDirectSms?: (
+    phoneNumbers: string[],
+    message: string
+  ) => Promise<{
+    sentCount: number;
+    failedCount: number;
+    total: number;
+    status: 'sent' | 'partial' | 'failed';
+  }>;
+}
+
+function getNativeDirectSms(): NativeDirectSmsModule | null {
+  if (Platform.OS !== 'android') return null;
+  const mod = NativeModules.DirectSms as NativeDirectSmsModule | undefined;
+  return mod && typeof mod.sendDirectSms === 'function' ? mod : null;
+}
+
+const dispatchedSosEvents = new Map<string, SosSession>();
+
+export function clearDispatchedSosEventCacheForTests(): void {
+  dispatchedSosEvents.clear();
+}
+
+export function buildEmergencySosMessage(
+  mapUrl: string | null,
+  customMessage?: string
+): string {
+  const base = mapUrl
+    ? `EMERGENCY SOS: I need assistance. Please contact me immediately. My current location is: ${mapUrl}.`
+    : 'EMERGENCY SOS: I need assistance. Please contact me immediately. Current GPS location is unavailable.';
+  const trimmedCustom = customMessage?.trim() ?? '';
+  if (
+    trimmedCustom &&
+    trimmedCustom !== DEFAULT_EMERGENCY_PREFERENCES.customMessage
+  ) {
+    return `${base} ${trimmedCustom}`;
+  }
+  return base;
+}
+
+export async function requestSendSmsPermission(): Promise<{
+  granted: boolean;
+  status: 'granted' | 'denied' | 'blocked' | 'unavailable';
+  message: string;
+}> {
+  if (Platform.OS !== 'android') {
+    return {
+      granted: false,
+      status: 'unavailable',
+      message: 'Automatic SMS sending is only supported on Android devices.',
+    };
+  }
+  try {
+    const perm = PermissionsAndroid.PERMISSIONS.SEND_SMS;
+    const already = await PermissionsAndroid.check(perm);
+    if (already) {
+      return {
+        granted: true,
+        status: 'granted',
+        message: 'SMS permission is granted.',
+      };
+    }
+    const result = await PermissionsAndroid.request(perm, {
+      title: 'Allow VisionMate to Send Emergency SMS',
+      message:
+        'VisionMate needs SMS permission to automatically send your Emergency SOS alert and location link to your trusted contacts without requiring manual typing.',
+      buttonPositive: 'Allow',
+      buttonNegative: 'Deny',
+    });
+    if (result === PermissionsAndroid.RESULTS.GRANTED) {
+      return {
+        granted: true,
+        status: 'granted',
+        message: 'SMS permission granted.',
+      };
+    }
+    if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+      return {
+        granted: false,
+        status: 'blocked',
+        message:
+          'SMS permission is blocked. Enable SMS permission for VisionMate in Android Settings to send automatic emergency alerts.',
+      };
+    }
+    return {
+      granted: false,
+      status: 'denied',
+      message:
+        'SMS permission was denied. Automatic emergency SMS cannot be sent without SMS permission.',
+    };
+  } catch {
+    return {
+      granted: false,
+      status: 'unavailable',
+      message: 'Unable to check SMS permission on this device.',
+    };
+  }
+}
+
+export interface EmergencySmsDispatchOutcome {
+  status: 'sent' | 'partial' | 'failed' | 'permission_denied' | 'unavailable';
+  detail: string;
+}
+
 export async function dispatchEmergencySms(
   contacts: EmergencyContact[],
   message: string
-): Promise<'sent' | 'opened' | 'cancelled' | 'unavailable'> {
+): Promise<EmergencySmsDispatchOutcome> {
   const phones = contacts.map((c) => c.phone.trim()).filter(Boolean);
-  if (phones.length === 0) return 'unavailable';
+  if (phones.length === 0) {
+    return {
+      status: 'unavailable',
+      detail: 'No valid emergency contact phone numbers are configured.',
+    };
+  }
 
-  if (Platform.OS !== 'web') {
-    try {
-      const available = await SMS.isAvailableAsync();
-      if (available) {
-        const { result } = await SMS.sendSMSAsync(phones, message);
-        if (result === 'sent') return 'sent';
-        if (result === 'cancelled') return 'cancelled';
-        // Android always resolves 'unknown' because OS does not report composer send completion
-        return 'opened';
-      }
-    } catch {
-      // Fall through to sms: URL fallback
-    }
+  const nativeSms = getNativeDirectSms();
+  if (!nativeSms || typeof nativeSms.sendDirectSms !== 'function') {
+    return {
+      status: 'unavailable',
+      detail:
+        Platform.OS === 'android'
+          ? 'Automatic SMS module is unavailable in this runtime. Build VisionMate with the native Android SMS module or configure a backend emergency relay.'
+          : 'Automatic SMS sending is not supported on this platform.',
+    };
+  }
+
+  const perm = await requestSendSmsPermission();
+  if (!perm.granted) {
+    return {
+      status: 'permission_denied',
+      detail: perm.message,
+    };
   }
 
   try {
-    const smsUrl = `sms:${phones.join(',')}?body=${encodeURIComponent(message)}`;
-    const canOpen = await Linking.canOpenURL(smsUrl);
-    if (canOpen) {
-      await Linking.openURL(smsUrl);
-      return 'opened';
+    const res = await nativeSms.sendDirectSms(phones, message);
+    if (res.status === 'sent') {
+      return {
+        status: 'sent',
+        detail: `SMS submitted to mobile carrier for ${res.sentCount} emergency contact${res.sentCount === 1 ? '' : 's'} (recipient delivery depends on network).`,
+      };
     }
-  } catch {
-    // No SMS app available (e.g. desktop web browser)
+    if (res.status === 'partial') {
+      return {
+        status: 'partial',
+        detail: `SMS submitted to carrier for ${res.sentCount} of ${res.total} contacts; ${res.failedCount} failed to submit.`,
+      };
+    }
+    return {
+      status: 'failed',
+      detail: 'Android SMS carrier rejected or failed to submit the message.',
+    };
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'PERMISSION_DENIED') {
+      return {
+        status: 'permission_denied',
+        detail: 'SMS permission was denied or revoked.',
+      };
+    }
+    return {
+      status: 'failed',
+      detail: 'Unable to dispatch automatic emergency SMS.',
+    };
   }
-  return 'unavailable';
 }
 
 export async function startSosSharingSession(params: {
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   accuracyMeters?: number | null;
   contacts: EmergencyContact[];
   preferences: EmergencyPreferences;
   senderName?: string;
   language: SupportedLanguage;
   accessToken?: string | null;
+  eventId?: string;
 }): Promise<SosSession> {
   const {
     latitude,
@@ -300,9 +442,9 @@ export async function startSosSharingSession(params: {
     accuracyMeters,
     contacts,
     preferences,
-    senderName,
     language,
     accessToken,
+    eventId: providedEventId,
   } = params;
 
   if (!preferences.locationSharingConsent) {
@@ -316,6 +458,21 @@ export async function startSosSharingSession(params: {
     );
   }
 
+  const eventId =
+    providedEventId?.trim() ||
+    `sos_evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  const existingForEvent = dispatchedSosEvents.get(eventId);
+  if (existingForEvent) {
+    return existingForEvent;
+  }
+
+  const hasCoords =
+    typeof latitude === 'number' &&
+    Number.isFinite(latitude) &&
+    typeof longitude === 'number' &&
+    Number.isFinite(longitude);
+
   const baseUrl = getApiBaseUrl();
   let session: SosSession;
 
@@ -327,13 +484,15 @@ export async function startSosSharingSession(params: {
         ...buildAuthHeaders(accessToken),
       },
       body: JSON.stringify({
-        latitude,
-        longitude,
-        accuracy_meters: accuracyMeters ?? null,
+        latitude: hasCoords ? latitude : null,
+        longitude: hasCoords ? longitude : null,
+        location_available: hasCoords,
+        accuracy_meters: hasCoords ? accuracyMeters ?? null : null,
         duration_minutes: preferences.shareDurationMinutes,
         consent_confirmed: preferences.locationSharingConsent,
         language,
         custom_message: preferences.customMessage,
+        event_id: eventId,
       }),
     });
 
@@ -348,25 +507,30 @@ export async function startSosSharingSession(params: {
       (await res.json()) as BackendSosSession,
       language
     );
+    session.eventId = session.eventId || eventId;
   } else {
     const now = new Date();
     const expires = new Date(
       now.getTime() + preferences.shareDurationMinutes * 60 * 1000
     );
-    const mapUrl = `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-    const alertMessage =
-      `EMERGENCY SOS from ${senderName || 'VisionMate User'}: ${preferences.customMessage} ` +
-      `Current GPS location (${preferences.shareDurationMinutes} min live window): ${mapUrl}`;
+    const mapUrl = hasCoords
+      ? `https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`
+      : '';
+    const alertMessage = buildEmergencySosMessage(
+      mapUrl || null,
+      preferences.customMessage
+    );
 
     session = {
       sessionId: `sos_local_${Date.now()}`,
+      eventId,
       isActive: true,
       startedAt: now.toISOString(),
       expiresAt: expires.toISOString(),
       remainingSeconds: preferences.shareDurationMinutes * 60,
-      latitude,
-      longitude,
-      accuracyMeters: accuracyMeters ?? null,
+      latitude: hasCoords ? latitude : null,
+      longitude: hasCoords ? longitude : null,
+      accuracyMeters: hasCoords ? accuracyMeters ?? null : null,
       mapUrl,
       alertMessage,
       notifiedContacts: contacts,
@@ -380,11 +544,65 @@ export async function startSosSharingSession(params: {
     };
   }
 
-  const smsStatus = await dispatchEmergencySms(contacts, session.alertMessage);
-  session = { ...session, nativeSmsStatus: smsStatus };
+  // If the webhook timed out, reconcile once without re-sending before deciding on fallback.
+  if (
+    session.serverDeliveryStatus === 'unknown' &&
+    baseUrl &&
+    isRemoteToken(accessToken) &&
+    !session.sessionId.startsWith('sos_local_')
+  ) {
+    const reconciled = await reconcileSosSessionStatus(
+      session.sessionId,
+      accessToken,
+      language
+    );
+    if (reconciled) {
+      session = reconciled;
+    }
+  }
 
+  // Native SEND_SMS fallback runs ONLY when server delivery is definitively
+  // 'not_configured' or 'failed'. Never duplicate-send on 'accepted', 'delivered', or 'unknown'.
+  if (
+    session.serverDeliveryStatus === 'not_configured' ||
+    session.serverDeliveryStatus === 'failed'
+  ) {
+    const smsOutcome = await dispatchEmergencySms(contacts, session.alertMessage);
+    session = {
+      ...session,
+      nativeSmsStatus: smsOutcome.status,
+      nativeSmsDetail: smsOutcome.detail,
+    };
+  }
+
+  dispatchedSosEvents.set(eventId, session);
   await saveActiveSosSession(session);
   return session;
+}
+
+export async function reconcileSosSessionStatus(
+  sessionId: string,
+  accessToken?: string | null,
+  language: SupportedLanguage = 'en'
+): Promise<SosSession | null> {
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl || !isRemoteToken(accessToken) || sessionId.startsWith('sos_local_')) {
+    return null;
+  }
+  try {
+    const res = await fetch(`${baseUrl}/api/emergency/sos/${sessionId}/reconcile`, {
+      headers: buildAuthHeaders(accessToken),
+    });
+    if (!res.ok) return null;
+    const mapped = mapSessionFromBackend(
+      (await res.json()) as BackendSosSession,
+      language
+    );
+    await saveActiveSosSession(mapped);
+    return mapped;
+  } catch {
+    return null;
+  }
 }
 
 export async function pushSosLocationUpdate(params: {

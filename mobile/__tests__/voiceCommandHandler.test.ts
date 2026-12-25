@@ -889,7 +889,7 @@ describe('VoiceCommandHandler end-to-end 12 action scenarios', () => {
     expect(notFound.executed).toBe(false);
     expect(notFound.spokenText).toBe('Contact not found.');
 
-    // 4. Single exact match -> announces name before opening dialer
+    // 4. Single exact match -> speaks matching name & asks spoken confirmation before placing call
     env.deps.searchCallableContacts = async () => ({
       matches: [
         {
@@ -901,12 +901,27 @@ describe('VoiceCommandHandler end-to-end 12 action scenarios', () => {
       ],
       permissionStatus: 'granted',
     });
-    const exactDial = await handleVoiceCommand({
+    const exactPrompt = await handleVoiceCommand({
       rawText: 'Call Abhishek',
       currentScreen: 'dashboard',
       settings: env.getSettings(),
       context: {},
       pendingConfirmation: null,
+      history: [],
+      deps: env.deps,
+    });
+    expect(exactPrompt.executed).toBe(true);
+    expect(exactPrompt.pendingConfirmation?.intent).toBe('call_contact');
+    expect(exactPrompt.spokenText).toContain('Abhishek');
+    expect(exactPrompt.spokenText).toContain('Say yes to place the call');
+    expect(dialedCalls.length).toBe(0);
+
+    const exactDial = await handleVoiceCommand({
+      rawText: 'Yes',
+      currentScreen: 'dashboard',
+      settings: env.getSettings(),
+      context: {},
+      pendingConfirmation: exactPrompt.pendingConfirmation,
       history: [],
       deps: env.deps,
     });

@@ -14,6 +14,7 @@ export * from './voiceResumeService';
 export * from './conversationService';
 export * from './navigationService';
 export * from './contactsService';
+export * from './directCall';
 export * from './volumeShortcuts';
 export * from './emergencyService';
 export * from './navigationController';

@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     max_vision_upload_bytes: int = 5 * 1024 * 1024  # 5 MB
     max_multipart_part_bytes: int = 10 * 1024 * 1024  # 10 MB for multipart form parts
     emergency_webhook_url: str = ""
+    emergency_webhook_secret: str = ""
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""
+    twilio_messaging_service_sid: str = ""
+    twilio_default_country_code: str = "+91"
+    twilio_status_callback_url: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

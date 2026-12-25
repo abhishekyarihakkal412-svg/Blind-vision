@@ -2,7 +2,9 @@
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from pymongo.errors import DuplicateKeyError
 
 
 class InMemoryCursor:
@@ -22,15 +24,57 @@ class InMemoryCollection:
     def __init__(self, rows: Optional[List[Dict[str, Any]]] = None, on_change=None) -> None:
         self._rows: List[Dict[str, Any]] = rows if rows is not None else []
         self._on_change = on_change
+        self._unique_indexes: List[Tuple[Tuple[str, ...], bool]] = []
+
+    def _get_field_match(self, row: Dict[str, Any], key: str, expected: Any) -> bool:
+        if "." in key:
+            head, tail = key.split(".", 1)
+            val = row.get(head)
+            if isinstance(val, list):
+                return any(
+                    isinstance(item, dict) and self._get_field_match(item, tail, expected)
+                    for item in val
+                )
+            if isinstance(val, dict):
+                return self._get_field_match(val, tail, expected)
+            return False
+
+        if isinstance(expected, dict) and "$in" in expected:
+            return row.get(key) in expected["$in"]
+        return row.get(key) == expected
 
     def _matches(self, row: Dict[str, Any], query: Dict[str, Any]) -> bool:
         for k, v in query.items():
-            if isinstance(v, dict) and "$in" in v:
-                if row.get(k) not in v["$in"]:
-                    return False
-            elif row.get(k) != v:
+            if not self._get_field_match(row, k, v):
                 return False
         return True
+
+    async def create_index(
+        self,
+        keys: Union[str, List[Tuple[str, int]]],
+        unique: bool = False,
+        sparse: bool = False,
+        partialFilterExpression: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        if isinstance(keys, str):
+            fields = (keys,)
+        else:
+            fields = tuple(k for k, _ in keys)
+        effective_sparse = sparse or bool(partialFilterExpression)
+        if unique and (fields, effective_sparse) not in self._unique_indexes:
+            self._unique_indexes.append((fields, effective_sparse))
+        return "_".join(fields)
+
+    def _check_unique(self, doc: Dict[str, Any], ignore_idx: Optional[int] = None) -> None:
+        for fields, sparse in self._unique_indexes:
+            vals = tuple(doc.get(f) for f in fields)
+            if sparse and any(v is None for v in vals):
+                continue
+            for idx, existing in enumerate(self._rows):
+                if ignore_idx is not None and idx == ignore_idx:
+                    continue
+                if tuple(existing.get(f) for f in fields) == vals:
+                    raise DuplicateKeyError(f"Duplicate key for unique index {fields}")
 
     def _flush(self) -> None:
         if self._on_change is not None:
@@ -47,6 +91,7 @@ class InMemoryCollection:
         return InMemoryCursor(matched)
 
     async def insert_one(self, doc: Dict[str, Any]) -> None:
+        self._check_unique(doc)
         self._rows.append(dict(doc))
         self._flush()
 

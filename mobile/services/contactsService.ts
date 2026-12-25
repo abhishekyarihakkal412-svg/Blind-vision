@@ -1,4 +1,4 @@
-import { Linking, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import * as Contacts from 'expo-contacts';
 import {
   ContactMatch,
@@ -6,6 +6,7 @@ import {
   EmergencyContact,
   LastDialedContact,
 } from '@/types';
+import { initiateDirectPhoneCall } from './directCall';
 import {
   loadEmergencyContacts,
   loadLastDialedContact,
@@ -259,6 +260,48 @@ export async function searchCallableContacts(
     }))
     .filter((c) => Boolean(c.phoneNumber));
 
+  const cleanedQuery = normalizeSearchText(rawQuery);
+  if (
+    cleanedQuery === 'emergency' ||
+    cleanedQuery === 'emergency contact' ||
+    cleanedQuery === 'emergency contacts' ||
+    cleanedQuery === 'primary emergency contact' ||
+    cleanedQuery === 'secondary emergency contact'
+  ) {
+    if (emergencyPool.length === 0) {
+      return {
+        matches: [],
+        permissionStatus: 'granted',
+        permissionMessage:
+          'No emergency contacts are configured yet. Add an emergency contact in Emergency SOS Settings.',
+      };
+    }
+
+    if (cleanedQuery === 'primary emergency contact') {
+      const primaryIdx = emergencyList.findIndex((ec) => ec.priority === 'primary');
+      const chosen = primaryIdx >= 0 ? emergencyPool[primaryIdx] : emergencyPool[0];
+      return {
+        matches: chosen ? [chosen] : [],
+        permissionStatus: 'granted',
+      };
+    }
+
+    if (cleanedQuery === 'secondary emergency contact') {
+      const secondaryIdx = emergencyList.findIndex((ec) => ec.priority === 'secondary');
+      const chosen =
+        secondaryIdx >= 0 ? emergencyPool[secondaryIdx] : emergencyPool[1] ?? emergencyPool[0];
+      return {
+        matches: chosen ? [chosen] : [],
+        permissionStatus: 'granted',
+      };
+    }
+
+    return {
+      matches: emergencyPool.slice(0, 5),
+      permissionStatus: 'granted',
+    };
+  }
+
   const deviceResult = await loadAllDeviceContactsWithPhones();
   const combinedPool: ContactMatch[] = [];
   const seenPhones = new Set<string>();
@@ -302,7 +345,11 @@ export async function searchCallableContacts(
   };
 }
 
-export async function openNativeDialerForContact(
+/**
+ * Places a direct voice-confirmed call using Android ACTION_CALL (when available)
+ * and records the last dialed contact only when the call actually initiates.
+ */
+export async function placeVoiceCallForContact(
   contactName: string,
   phoneNumber: string
 ): Promise<{ ok: boolean; message: string }> {
@@ -314,34 +361,30 @@ export async function openNativeDialerForContact(
     };
   }
 
-  const telUrl = `tel:${sanitized}`;
-  try {
-    const canOpen = await Linking.canOpenURL(telUrl);
-    if (!canOpen && Platform.OS !== 'web') {
-      return {
-        ok: false,
-        message:
-          'Phone calling is not supported on this device. Unable to open the phone dialer.',
-      };
-    }
-
+  const directOutcome = await initiateDirectPhoneCall(contactName, sanitized);
+  if (directOutcome.ok) {
     await saveLastDialedContact({
       name: contactName,
       phoneNumber: sanitized,
       dialedAt: new Date().toISOString(),
     });
-
-    await Linking.openURL(telUrl);
     return {
       ok: true,
-      message: `Calling ${contactName}.`,
-    };
-  } catch {
-    return {
-      ok: false,
-      message: `Unable to open the phone dialer for ${contactName}.`,
+      message: directOutcome.message,
     };
   }
+
+  return {
+    ok: false,
+    message: directOutcome.message,
+  };
+}
+
+export async function openNativeDialerForContact(
+  contactName: string,
+  phoneNumber: string
+): Promise<{ ok: boolean; message: string }> {
+  return placeVoiceCallForContact(contactName, phoneNumber);
 }
 
 export async function getLastDialedContactRecord(): Promise<LastDialedContact | null> {

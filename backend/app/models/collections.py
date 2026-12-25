@@ -11,6 +11,7 @@ TASKS_COLLECTION = "tasks"
 EMERGENCY_CONTACTS_COLLECTION = "emergency_contacts"
 EMERGENCY_PREFS_COLLECTION = "emergency_preferences"
 EMERGENCY_SESSIONS_COLLECTION = "emergency_sessions"
+EMERGENCY_RELAY_EVENTS_COLLECTION = "emergency_relay_events"
 MEMORIES_COLLECTION = "memories"
 
 

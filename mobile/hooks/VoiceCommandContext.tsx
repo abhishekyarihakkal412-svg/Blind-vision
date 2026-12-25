@@ -18,6 +18,7 @@ import {
   handleVoiceCommand,
   parseRemoteVoiceCommand,
   parseWakeWordUtterance,
+  processVoiceCommand,
   recordConversationTurn,
   requestMicrophonePermission,
   safeCheckCanGoBack,
@@ -147,8 +148,16 @@ export function VoiceCommandProvider({
   const { settings, updateSettings, triggerHaptic, announce } =
     useAccessibility();
   const { session, logout } = useAuth();
-  const { triggerEmergencySos, stopEmergencySharing, runTestAlert } =
-    useEmergency();
+  const {
+    triggerEmergencySos,
+    stopEmergencySharing,
+    runTestAlert,
+    startEmergencyCountdown,
+    cancelEmergencyCountdown,
+    isCountdownActive,
+  } = useEmergency();
+  const isCountdownActiveRef = useRef(isCountdownActive);
+  isCountdownActiveRef.current = isCountdownActive;
   const {
     memories,
     extractFromVoice,
@@ -406,10 +415,23 @@ export function VoiceCommandProvider({
       if (!awaitingWakeCommandRef.current && !pendingConfirmationRef.current) {
         const wakeMatch = parseWakeWordUtterance(cleaned);
         if (isContinuousPassive && !wakeMatch.detected) {
-          setLiveTranscript('');
-          updateAssistantState('idle');
-          scheduleContinuousResume();
-          return;
+          // Even in wake-word passive mode, execute recognized direct VisionMate commands
+          // (e.g. "Open AI Vision", "Go back", "Stop speaking", "Stop listening")
+          // instead of silently dropping them; only ignore unrecognized background chatter.
+          const directCheck = processVoiceCommand(
+            cleaned,
+            current.language,
+            current.fontScale,
+            contextRef.current,
+            current.speechVolume ?? 0.85,
+            current.speechRate
+          );
+          if (directCheck.intent === 'general_query') {
+            setLiveTranscript('');
+            updateAssistantState('idle');
+            scheduleContinuousResume();
+            return;
+          }
         }
         if (wakeMatch.detected) {
           if (!wakeMatch.remainingCommand) {
@@ -487,6 +509,9 @@ export function VoiceCommandProvider({
           speakBeforeDial: (text: string) => {
             speakResponse(text, current.language);
           },
+          startEmergencyCountdown,
+          cancelEmergencyCountdown,
+          isEmergencyCountdownActive: () => isCountdownActiveRef.current,
           triggerEmergencySos,
           stopEmergencySharing: () => stopEmergencySharing('manual'),
           runTestEmergencyAlert: runTestAlert,
@@ -563,6 +588,9 @@ export function VoiceCommandProvider({
       if (outcome.intent === 'stop_speaking') {
         await stopSpeech();
         updateAssistantState('idle');
+        if (continuousRef.current) {
+          scheduleContinuousResume();
+        }
         return;
       }
 
@@ -580,9 +608,13 @@ export function VoiceCommandProvider({
         );
       } else {
         updateAssistantState(outcome.pendingConfirmation ? 'awaiting-confirmation' : 'idle');
+        if (continuousRef.current && outcome.intent !== 'toggle_continuous_listening') {
+          scheduleContinuousResume();
+        }
       }
     },
     [
+      cancelEmergencyCountdown,
       clearResumeTimer,
       handleDeferredScreenOutcome,
       logout,
@@ -591,6 +623,7 @@ export function VoiceCommandProvider({
       scheduleContinuousResume,
       setContinuousListening,
       speakResponse,
+      startEmergencyCountdown,
       stopEmergencySharing,
       triggerEmergencySos,
       triggerHaptic,

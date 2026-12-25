@@ -391,6 +391,7 @@ export function startSpeechRecognitionSession(
       callbacks.onStart?.();
     }),
     nativeMod.addListener('result', (payload) => {
+      if (emittedFinal) return;
       const evt = payload as {
         isFinal?: boolean;
         results?: { transcript?: string }[];
@@ -401,12 +402,18 @@ export function startSpeechRecognitionSession(
 
       if (evt.isFinal) {
         emittedFinal = true;
+        try {
+          nativeMod.stop();
+        } catch {
+          // Ignore stop error if already stopping
+        }
         callbacks.onFinalResult?.(transcript);
       } else {
         callbacks.onPartialResult?.(transcript);
       }
     }),
     nativeMod.addListener('error', (payload) => {
+      if (emittedFinal) return;
       const evt = payload as { error?: string; message?: string };
       emittedFinal = true;
       callbacks.onError?.(

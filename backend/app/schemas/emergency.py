@@ -72,7 +72,9 @@ class SosSessionResponse(BaseModel):
     map_url: str
     alert_message: str
     notified_contacts: List[EmergencyContactOut] = Field(default_factory=list)
-    server_delivery_status: Literal["delivered", "not_configured", "failed"] = "not_configured"
+    server_delivery_status: Literal[
+        "not_configured", "accepted", "failed", "unknown", "delivered"
+    ] = "not_configured"
     server_delivery_detail: str = ""
     last_updated_at: str
 

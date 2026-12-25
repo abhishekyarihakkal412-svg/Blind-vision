@@ -96,6 +96,32 @@ def _run_atlas_diagnostics(uri: str) -> Dict[str, Any]:
     return diag
 
 
+async def ensure_database_indexes(db: AsyncIOMotorDatabase) -> None:
+    """Create required unique and query indexes on MongoDB collections."""
+    await db["users"].create_index("email", unique=True)
+    await db["preferences"].create_index("user_id", unique=True)
+    await db["conversations"].create_index([("user_id", 1), ("updated_at", -1)])
+    await db["documents"].create_index([("user_id", 1), ("created_at", -1)])
+    await db["tasks"].create_index([("user_id", 1), ("created_at", -1)])
+    await db["emergency_contacts"].create_index([("user_id", 1), ("created_at", -1)])
+    await db["emergency_preferences"].create_index("user_id", unique=True)
+    await db["emergency_sessions"].create_index([("user_id", 1), ("started_at", -1)])
+    await db["emergency_sessions"].create_index(
+        [("user_id", 1), ("event_id", 1)],
+        unique=True,
+        partialFilterExpression={"event_id": {"$type": "string"}},
+    )
+    await db["emergency_relay_events"].create_index(
+        "event_id",
+        unique=True,
+        partialFilterExpression={"event_id": {"$type": "string"}},
+    )
+    await db["emergency_relay_events"].create_index(
+        "contact_results.message_sid", sparse=True
+    )
+    await db["memories"].create_index([("user_id", 1), ("updated_at", -1)])
+
+
 async def connect_to_mongo() -> None:
     """Initialize Motor MongoDB client. Uses local fallback only in non-production."""
     global _client, _database, _mongo_connected, _last_db_error, _last_db_diagnostics
@@ -123,15 +149,7 @@ async def connect_to_mongo() -> None:
 
     try:
         await client.admin.command("ping")
-        await db["users"].create_index("email", unique=True)
-        await db["preferences"].create_index("user_id", unique=True)
-        await db["conversations"].create_index([("user_id", 1), ("updated_at", -1)])
-        await db["documents"].create_index([("user_id", 1), ("created_at", -1)])
-        await db["tasks"].create_index([("user_id", 1), ("created_at", -1)])
-        await db["emergency_contacts"].create_index([("user_id", 1), ("created_at", -1)])
-        await db["emergency_preferences"].create_index("user_id", unique=True)
-        await db["emergency_sessions"].create_index([("user_id", 1), ("started_at", -1)])
-        await db["memories"].create_index([("user_id", 1), ("updated_at", -1)])
+        await ensure_database_indexes(db)
         _client = client
         _database = db
         _mongo_connected = True

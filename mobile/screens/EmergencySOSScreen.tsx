@@ -32,8 +32,11 @@ export function EmergencySOSScreen() {
     preferences,
     activeSession,
     remainingSeconds,
+    sosCountdownSeconds,
+    isCountdownActive,
     isStartingSos,
     errorMessage,
+    cancelEmergencyCountdown,
     triggerEmergencySos,
     stopEmergencySharing,
     runTestAlert,
@@ -127,6 +130,35 @@ export function EmergencySOSScreen() {
         </AccessibleText>
       </View>
 
+      {isCountdownActive ? (
+        <View
+          accessible
+          accessibilityLiveRegion="assertive"
+          accessibilityLabel={`Emergency SOS countdown active. Sending alert in ${sosCountdownSeconds} seconds. Tap Cancel Emergency or say Cancel Emergency to stop.`}
+          style={[
+            styles.activeCard,
+            {
+              backgroundColor: palette.dangerBackground,
+              borderColor: palette.danger,
+            },
+          ]}
+        >
+          <AccessibleText variant="heading" tone="danger">
+            SENDING EMERGENCY SOS IN {sosCountdownSeconds}s
+          </AccessibleText>
+          <AccessibleText variant="body">
+            Say Cancel Emergency or tap the button below to stop accidental activation.
+          </AccessibleText>
+          <AccessibleButton
+            label="CANCEL EMERGENCY"
+            variant="outline"
+            icon="close-circle-outline"
+            onPress={() => cancelEmergencyCountdown()}
+            accessibilityLabel="Cancel Emergency SOS countdown"
+          />
+        </View>
+      ) : null}
+
       {activeSession?.isActive ? (
         <View
           accessible
@@ -148,8 +180,9 @@ export function EmergencySOSScreen() {
             {formatCountdown(remainingSeconds)}
           </AccessibleText>
           <AccessibleText variant="caption" tone="secondary">
-            Latest coordinates: {activeSession.latitude.toFixed(5)},{' '}
-            {activeSession.longitude.toFixed(5)}
+            {activeSession.latitude != null && activeSession.longitude != null
+              ? `Latest coordinates: ${activeSession.latitude.toFixed(5)}, ${activeSession.longitude.toFixed(5)}`
+              : 'GPS coordinates unavailable for this alert.'}
           </AccessibleText>
 
           {activeSession.mapUrl ? (

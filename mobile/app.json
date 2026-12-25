@@ -32,7 +32,8 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.READ_CONTACTS",
-        "android.permission.WRITE_CONTACTS"
+        "android.permission.CALL_PHONE",
+        "android.permission.SEND_SMS"
       ]
     },
     "web": {
@@ -95,7 +96,10 @@
       ],
       "expo-font",
       "expo-asset",
-      "./plugins/withVolumeShortcuts"
+      "./plugins/withVolumeShortcuts",
+      "./plugins/withDirectPhoneCall",
+      "./plugins/withEmergencySms",
+      "./plugins/withSecurityHardening"
     ],
     "extra": {
       "apiUrl": "https://visionmate-backend-6qdi.onrender.com",

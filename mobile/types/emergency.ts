@@ -21,11 +21,14 @@ export type ContactsPermissionStatus =
   | 'blocked'
   | 'unavailable';
 
+export type EmergencyContactPriority = 'primary' | 'secondary' | 'other';
+
 export interface EmergencyContact {
   id: string;
   name: string;
   phone: string;
   relationship: string;
+  priority?: EmergencyContactPriority;
   email?: string;
   source: 'manual' | 'device';
   createdAt: string;
@@ -43,19 +46,21 @@ export interface EmergencyPreferences {
 
 export interface SosSession {
   sessionId: string;
+  eventId?: string;
   isActive: boolean;
   startedAt: string;
   expiresAt: string;
   remainingSeconds: number;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   accuracyMeters?: number | null;
   mapUrl: string;
   alertMessage: string;
   notifiedContacts: EmergencyContact[];
-  serverDeliveryStatus: 'delivered' | 'not_configured' | 'failed';
+  serverDeliveryStatus: 'not_configured' | 'accepted' | 'failed' | 'unknown' | 'delivered';
   serverDeliveryDetail: string;
-  nativeSmsStatus?: 'sent' | 'opened' | 'cancelled' | 'unavailable';
+  nativeSmsStatus?: 'sent' | 'partial' | 'failed' | 'permission_denied' | 'opened' | 'cancelled' | 'unavailable';
+  nativeSmsDetail?: string;
   lastUpdatedAt: string;
   language: SupportedLanguage;
 }
